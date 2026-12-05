@@ -108,6 +108,36 @@ async function load() {
   });
 }
 
+// Client records: where the data is stored, the owners' assistant answers, and every order.
+const STATUS = { new: 'New', awaiting_payment: 'Waiting for payment', paid: 'Paid', ready: 'Ready', completed: 'Completed', cancelled: 'Cancelled' };
+async function loadRecords() {
+  const r = await api('/records');
+  const st = r.storage;
+  const store = '<p style="padding:10px 14px;border-radius:12px;background:' + (st.persistent ? '#ecfdf3;color:#166534' : '#fdecec;color:#991b1b') + '"><b>' +
+    (st.persistent ? '✓ Data is stored permanently.' : '✗ Data is NOT stored permanently: it can be lost when the server restarts.') + '</b><br>' +
+    'Database: ' + esc(st.database) + ' · Photos and files: ' + esc(st.files) +
+    (st.persistent ? '' : '<br>Set DATABASE_URL and STORAGE_DRIVER=s3 (Supabase) on the host and redeploy.') + '</p>';
+  const intakes = r.intakes.map((i) => {
+    const done = i.items.filter((x) => x.answer).length;
+    return '<details style="border-top:1px solid #eee;padding:12px 0"><summary style="cursor:pointer"><b>' + esc(i.siteName) + '</b> <span class="muted">· ' + esc(i.email) + ' · ' + done + ' of ' + i.items.length + ' answered' + (i.answeredAt ? ' · last ' + nice(i.answeredAt) : '') + '</span></summary>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><input class="input" readonly value="' + esc(i.url) + '" style="flex:1;min-width:240px">' +
+      '<button class="btn btn-line btn-sm" data-copy="' + esc(i.url) + '">Copy link</button>' +
+      '<a class="btn btn-line btn-sm" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Hi! Here is your website assistant. It asks a few quick questions and your answers go straight into your website: ' + i.url) + '">Send on WhatsApp</a></div>' +
+      '<ol style="padding-left:1.2rem;display:grid;gap:6px;font-size:.92rem">' + i.items.map((x) => '<li><b>' + esc(x.ask) + '</b><br>' + (x.answer ? esc(x.answer) : '<i class="muted">Not answered yet</i>') + '</li>').join('') + '</ol></details>';
+  }).join('') || '<p class="muted">No assistant links yet. Create one from a site’s Settings → Questions for the owner.</p>';
+  const orders = r.orders.length
+    ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Website</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th></tr></thead><tbody>' +
+      r.orders.map((o) => '<tr><td><b>' + esc(o.ref) + '</b></td><td>' + esc(o.siteName) + '</td><td>' + esc(o.name) + '<br><span class="muted small">' + esc(o.phone) + '</span></td><td class="small">' +
+        o.items.map((l) => l.qty + ' × ' + esc(l.name)).join('<br>') + '</td><td>' + (o.items.some((l) => !l.price) ? 'To confirm' : esc(o.currency) + o.total.toLocaleString('en-US')) + '</td><td>' + esc(STATUS[o.status] || o.status) + '</td><td class="muted">' + nice(o.createdAt) + '</td></tr>').join('') + '</tbody></table></div>'
+    : '<p class="muted">No orders yet.</p>';
+  $('#records').innerHTML = store +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><h3 style="margin:0">Owner answers</h3><a class="btn btn-dark btn-sm" href="/api/admin/records.csv">Download all records (CSV)</a></div>' + intakes +
+    '<h3 style="margin:18px 0 8px">Orders (newest 500)</h3>' + orders;
+  $$('#records [data-copy]').forEach((b) => (b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link copied.'); } catch { prompt('Copy this link:', b.dataset.copy); }
+  }));
+}
+
 const fmt = (mb) => (mb >= 1 ? mb.toFixed(2) + ' MB' : Math.round(mb * 1024) + ' KB');
 async function loadUsage() {
   const u = await api('/usage');
@@ -151,6 +181,7 @@ async function act(fn, msg) {
   }
 }
 
-$('#reload').onclick = () => Promise.all([load(), loadUsage()]).catch((e) => toast(esc(e.message), true));
+$('#reload').onclick = () => Promise.all([load(), loadUsage(), loadRecords()]).catch((e) => toast(esc(e.message), true));
 load().catch((e) => toast(esc(e.message), true));
 loadUsage().catch((e) => toast(esc(e.message), true));
+loadRecords().catch((e) => toast(esc(e.message), true));

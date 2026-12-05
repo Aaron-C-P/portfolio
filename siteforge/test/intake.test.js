@@ -11,6 +11,7 @@ process.env.STORAGE_DRIVER = 'local';
 delete process.env.OPENROUTER_API_KEY;
 delete process.env.ANTHROPIC_API_KEY;
 process.env.APP_URL = 'http://localhost:0';
+process.env.ADMIN_EMAILS = 'boss@example.com';
 
 const { app } = await import('../src/server.js');
 const { applyAnswers, cleanQuestions, defaultQuestions, intakePage } = await import('../src/intake.js');
@@ -122,4 +123,17 @@ test('the owner sends a link, the client answers on it, and the site is updated'
   assert.equal(shop.json.ordering.items[0].price, 1500);
   const draft = await call('GET', `/preview/${id}/`);
   assert.match(draft.text, /J\$1,500/, 'the order form on the draft shows the new price');
+
+  // The admin sees every client's answers and where the data is stored; clients cannot.
+  assert.equal((await call('GET', '/api/admin/records')).status, 403);
+  cookie = '';
+  assert.equal((await call('POST', '/api/auth/signup', { email: 'boss@example.com', password: 'a-good-password-9', name: 'Boss' })).status, 200);
+  const rec = await call('GET', '/api/admin/records');
+  assert.equal(rec.status, 200);
+  assert.equal(rec.json.storage.persistent, false, 'the test server keeps data in memory, and says so');
+  const mine = rec.json.intakes.find((i) => i.siteId === id);
+  assert.deepEqual(mine.items.map((x) => x.answer), ['1,500', 'Vanilla, chocolate, rum']);
+  const csv = await call('GET', '/api/admin/records.csv');
+  assert.match(csv.text, /Assistant answer/);
+  assert.match(csv.text, /Vanilla, chocolate, rum/);
 });

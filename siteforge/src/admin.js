@@ -1,7 +1,9 @@
 // Owner admin panel API: every client, their plan, their sites, and monthly revenue.
 import express from 'express';
 import crypto from 'node:crypto';
-import { q, now } from './db.js';
+import { q, now, dbKind } from './db.js';
+import { shareToken } from './share.js';
+import { INTAKE_TTL_MS } from './intake.js';
 import { PLANS, siteUrl, config } from './config.js';
 import { checkoutAvailable } from './billing.js';
 import { requireUser, requireAdmin, accountState, hashPassword } from './auth.js';
@@ -132,4 +134,51 @@ admin.post('/sites/:id', async (req, res) => {
   }
   invalidate(`sites/${s.id}/`);
   res.json({ ok: true });
+});
+
+// ---- Client records: where the data lives, every assistant answer and every order, across all clients ----
+const storageInfo = () => {
+  const persistent = dbKind === 'supabase-postgres' && config.storage.driver === 's3' && process.env.DB_MEMORY !== '1';
+  return {
+    persistent,
+    database: dbKind === 'supabase-postgres' ? 'Supabase Postgres' : 'Temporary built-in database (PGlite)',
+    files: config.storage.driver === 's3' ? `Bucket storage (${config.storage.bucket || 'bucket'})` : 'Local disk of the server',
+  };
+};
+const money = (cur, n) => `${cur || ''}${Number(n || 0).toLocaleString('en-US')}`;
+
+async function records() {
+  const intakes = await q.all(`SELECT i.*, s.name AS site_name, s.slug, u.email FROM intakes i JOIN sites s ON s.id = i.site_id JOIN users u ON u.id = s.user_id ORDER BY i.updated_at DESC`);
+  const orders = await q.all(`SELECT o.*, s.name AS site_name, s.slug FROM orders o JOIN sites s ON s.id = o.site_id ORDER BY o.created_at DESC LIMIT 500`);
+  return {
+    intakes: intakes.map((r) => {
+      const questions = JSON.parse(r.questions || '[]');
+      const answers = JSON.parse(r.answers || '{}');
+      return {
+        siteId: r.site_id, siteName: r.site_name, email: r.email, answeredAt: r.answered_at, updatedAt: r.updated_at,
+        url: `${config.appUrl}/q/${r.site_id}/${shareToken(`intake:${r.site_id}`, INTAKE_TTL_MS)}`,
+        items: questions.map((x) => ({ id: x.id, ask: x.ask, answer: answers[x.id] || '' })),
+      };
+    }),
+    orders: orders.map((o) => ({
+      id: o.id, siteName: o.site_name, ref: o.ref, status: o.status, name: o.name, phone: o.phone, email: o.email || '',
+      fulfilment: o.fulfilment, address: o.address || '', wanted: o.wanted || '', notes: o.notes || '',
+      items: JSON.parse(o.items || '[]'), total: Number(o.total_cents || 0) / 100, currency: o.currency || 'J$', createdAt: o.created_at,
+    })),
+  };
+}
+
+admin.get('/records', async (_req, res) => {
+  res.json({ storage: storageInfo(), ...(await records()) });
+});
+
+admin.get('/records.csv', async (_req, res) => {
+  const { intakes, orders } = await records();
+  const cell = (v) => { const t = String(v ?? ''); return /^[=+\-@]/.test(t) ? `"'${t.replace(/"/g, '""')}"` : `"${t.replace(/"/g, '""')}"`; };
+  const when = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') : '');
+  const lines = [['Type', 'Client website', 'Owner / customer', 'Date', 'Question / order', 'Answer / items', 'Status', 'Total', 'Phone', 'Notes']];
+  for (const i of intakes) for (const it of i.items) lines.push(['Assistant answer', i.siteName, i.email, when(i.answeredAt), it.ask, it.answer, it.answer ? 'Answered' : 'Not answered', '', '', '']);
+  for (const o of orders) lines.push(['Order', o.siteName, o.name, when(o.createdAt), o.ref, o.items.map((l) => `${l.qty} x ${l.name}`).join('; '), o.status, money(o.currency, o.total), o.phone, o.notes]);
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="client-records-${new Date().toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'no-store' });
+  res.send('﻿' + lines.map((r) => r.map(cell).join(',')).join('\r\n'));
 });
