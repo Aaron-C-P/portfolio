@@ -14,6 +14,9 @@ import { billing } from './billing.js';
 import { serveSite, placeholder, renderPage } from './serve.js';
 import { storage } from './storage/index.js';
 import { providerName, dailyBudget } from './models.js';
+import { verifyShare } from './share.js';
+import { EXAMPLES } from './examples.js';
+import { templateSite } from './templates.js';
 
 if (config.adminEmails.length) {
   for (const email of config.adminEmails) await q.run('UPDATE users SET is_admin = 1 WHERE email = ?', email);
@@ -98,6 +101,42 @@ app.get('/preview/:id/assets/:file', async (req, res, next) => {
     next(e);
   }
 });
+
+// Shared preview: a signed, expiring link (the QR code) so a phone can open a draft without logging in. Read-only, never indexed.
+async function sharedSite(req) {
+  const site = await q.get('SELECT * FROM sites WHERE id = ?', req.params.id);
+  if (!site || !verifyShare(site.id, req.params.token)) return null;
+  const owner = await q.get('SELECT suspended_at FROM users WHERE id = ?', site.user_id);
+  return owner?.suspended_at ? null : site;
+}
+app.get('/p/:id/:token', async (req, res) => {
+  if (!req.path.endsWith('/')) return res.redirect(`/p/${req.params.id}/${req.params.token}/`);
+  const site = await sharedSite(req);
+  if (!site) return res.status(404).type('html').send('<!DOCTYPE html><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:2rem"><h1>This preview link has expired</h1><p>Ask the site owner for a fresh QR code.</p>');
+  res.set({ 'Content-Security-Policy': 'sandbox allow-same-origin', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+  res.type('html').send(site.draft_html || '<!DOCTYPE html><body><p>Still building…</p>');
+});
+app.get('/p/:id/:token/assets/:file', async (req, res, next) => {
+  try {
+    const site = await sharedSite(req);
+    if (!site || !/^[a-z0-9._-]+$/i.test(req.params.file)) return res.status(404).end();
+    const body = await storage.get(`sites/${site.id}/assets/${req.params.file}`);
+    if (!body) return res.status(404).end();
+    res.set({ 'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=300' });
+    res.type(path.extname(req.params.file)).send(body);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Example sites: the same component library, filled with a clearly fictional business.
+app.get('/examples/:key', (req, res) => {
+  const ex = EXAMPLES[req.params.key];
+  if (!ex) return res.status(404).send('Not found');
+  res.set({ 'Content-Security-Policy': 'sandbox allow-same-origin', 'Cache-Control': 'public, max-age=300' });
+  res.type('html').send(templateSite(ex.brief));
+});
+app.get('/api/examples', (_req, res) => res.json({ examples: Object.entries(EXAMPLES).map(([key, e]) => ({ key, label: e.label, blurb: e.blurb, type: e.brief.type, vibe: e.brief.vibe || '' })) }));
 
 // Pages
 app.use('/static', express.static(path.join(ROOT, 'public', 'static'), { maxAge: '1h' }));

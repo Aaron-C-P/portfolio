@@ -87,13 +87,34 @@ const TIPS = [
   'Tip: nothing goes live until you press Publish.',
 ];
 
-const AGENTS = { lead: ['LD', 'Lead Developer'], writer: ['CW', 'Content Writer'], builder: ['PB', 'Page Builder'], system: ['★', 'Studio'] };
+// The team. Each agent only speaks when the build actually does that job, so the roster below reflects real progress.
+const AGENTS = {
+  lead: ['LD', 'Lead Developer', 'Plans and reviews'], research: ['RS', 'Research', 'Reads your details'], design: ['DS', 'Design', 'Picks the layout'],
+  writer: ['CW', 'Content Writer', 'Writes the words'], marketing: ['MK', 'Marketing', 'Call to action'], builder: ['PB', 'Page Builder', 'Assembles the page'],
+  seo: ['SE', 'SEO', 'Search checks'], qa: ['QA', 'Quality', 'Page checks'], responsive: ['RT', 'Responsive', 'Phone and tablet checks'], system: ['★', 'Studio', ''],
+};
+const ROSTER = ['research', 'design', 'lead', 'writer', 'marketing', 'builder', 'seo', 'qa', 'responsive'];
+function rosterHtml() {
+  return `<div class="roster" aria-label="Team status">${ROSTER.map((k) => `<div class="rm" data-agent="${k}" title="${esc(AGENTS[k][2])}"><i>${AGENTS[k][0]}</i><span>${esc(AGENTS[k][1])}</span><em>waiting</em></div>`).join('')}</div>`;
+}
+function markAgent(ov, ev) {
+  const roster = $('.roster', ov);
+  if (!roster) return;
+  const el = $(`[data-agent="${ev.from}"]`, roster);
+  const settle = ev.kind === 'check' || ev.kind === 'approve' || ev.kind === 'draft';
+  $$('.rm.active', roster).forEach((x) => { if (x !== el) { x.classList.remove('active'); x.classList.add('done'); $('em', x).textContent = 'done'; } });
+  if (!el) return;
+  el.classList.toggle('bad', ev.kind === 'fail');
+  el.classList.toggle('done', settle);
+  el.classList.toggle('active', !settle);
+  $('em', el).textContent = ev.kind === 'fail' ? 'problem' : settle ? 'done' : 'working';
+}
 function addTeamLine(box, ev) {
   const [badge, name] = AGENTS[ev.from] || ['?', ev.from];
   const to = ev.to && AGENTS[ev.to] ? ` → ${AGENTS[ev.to][1]}` : '';
   const row = document.createElement('div');
   row.className = `msg ${ev.from} ${ev.kind}`;
-  row.innerHTML = `<i>${esc(badge)}</i><div><b>${esc(name)}${esc(to)}</b>${ev.kind === 'fail' ? ' <em>problem</em>' : ev.kind === 'replan' ? ' <em>new plan</em>' : ''}<p>${esc(ev.text)}</p></div>`;
+  row.innerHTML = `<i>${esc(badge)}</i><div><b>${esc(name)}${esc(to)}</b>${ev.kind === 'fail' ? ' <em>problem</em>' : ev.kind === 'replan' ? ' <em>new plan</em>' : ev.kind === 'check' ? ' <em class="ok">checked</em>' : ''}<p>${esc(ev.text)}</p></div>`;
   box.append(row);
   box.scrollTop = box.scrollHeight;
 }
@@ -108,6 +129,7 @@ function runJob(jobId, title = 'Building your website', siteId = null) {
     ov.innerHTML = `<div class="modal building"><div class="orb"></div><h2>${esc(title)}</h2>
       <p class="muted" data-msg>Starting…</p><div class="progress"><i></i></div>
       ${siteId ? '<div class="livepreview" data-live><span class="small muted">Live preview</span><div class="lpframe"><iframe sandbox="allow-same-origin" tabindex="-1" title="Live preview of your site"></iframe></div></div>' : ''}
+      ${rosterHtml()}
       <div class="team" aria-live="polite" aria-label="Your build team"></div><p class="small muted" data-tip></p></div>`;
     let seq = 0;
     document.body.append(ov);
@@ -136,6 +158,7 @@ function runJob(jobId, title = 'Building your website', siteId = null) {
         for (const ev of events) {
           seq = ev.seq;
           addTeamLine($('.team', ov), ev);
+          markAgent(ov, ev);
         }
         $('.progress i', ov).style.width = `${job.progress}%`;
         if (job.message) $('[data-msg]', ov).textContent = job.message;
@@ -340,8 +363,14 @@ function siteCard(s) {
 
 // ---------------- new site ----------------
 const TYPES = ['Barber shop', 'Hair salon', 'Nail tech', 'Restaurant', 'Cook shop', 'Bakery', 'Bar & grill', 'Catering', 'Plumber', 'Electrician', 'Contractor', 'Auto mechanic', 'Cleaning service', 'Tutor', 'School', 'Church', 'Tour company', 'Taxi & transfers', 'Clothing store', 'Photographer', 'Fitness trainer', 'Event planner', 'Real estate', 'Other'];
-const VIBES = ['Modern', 'Bold', 'Elegant', 'Playful'];
+const VIBES = ['Modern', 'Studio', 'Elegant', 'Artisan', 'Bold', 'Playful'];
 const COLORS = ['#0f766e', '#15803d', '#1d4ed8', '#7c3aed', '#be185d', '#dc2626', '#ea580c', '#b8860b', '#111827'];
+
+const toLines = (arr, keys) => (arr || []).map((o) => keys.map((k) => o[k] || '').join(' | ').replace(/( \| )+$/, '')).join('\n');
+const fromLines = (text, keys) => String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+  const p = l.split('|').map((x) => x.trim());
+  return Object.fromEntries(keys.map((k, i) => [k, p[i] || '']));
+});
 
 function briefFields(b = {}) {
   return `
@@ -357,8 +386,18 @@ function briefFields(b = {}) {
       <label class="field">Email<input class="input" name="email" type="email" value="${esc(b.email)}" placeholder="you@example.com"></label>
       <label class="field">Location / address<input class="input" name="location" value="${esc(b.location)}" placeholder="e.g. Half Way Tree, Kingston"></label>
     </div>
-    <details class="more"><summary>More details (optional)</summary>
+    <details class="more" ${(b.tagline || b.services?.length || b.products?.length || b.pricing?.length || b.faqs?.length || b.testimonials?.length) ? 'open' : ''}><summary>More details (optional): products, prices, reviews, FAQ</summary>
       <div class="stack">
+        <label class="field">Tagline <span class="hint">A short slogan for your headline. Leave blank to use your business name.</span><input class="input" name="tagline" maxlength="120" value="${esc(b.tagline)}"></label>
+        <label class="field">Who are your customers?<input class="input" name="audience" maxlength="300" value="${esc(b.audience)}" placeholder="e.g. families in Mandeville, small businesses"></label>
+        <label class="field">What should the website achieve?<input class="input" name="goals" maxlength="300" value="${esc(b.goals)}" placeholder="e.g. more bookings, phone calls, online orders"></label>
+        <label class="field">Main button text<input class="input" name="cta" maxlength="40" value="${esc(b.cta)}" placeholder="e.g. Book now, Get a quote, Order now"></label>
+        <label class="field">Services <span class="hint">One per line: Name | short description</span><textarea class="input" name="services" rows="3">${esc(toLines(b.services, ['title', 'desc']))}</textarea></label>
+        <label class="field">Products <span class="hint">One per line: Name | price | description</span><textarea class="input" name="products" rows="3">${esc(toLines(b.products, ['name', 'price', 'desc']))}</textarea></label>
+        <label class="field">Prices <span class="hint">One per line: Item | price | what is included</span><textarea class="input" name="pricing" rows="3">${esc(toLines(b.pricing, ['name', 'price', 'desc']))}</textarea></label>
+        <label class="field">Customer reviews <span class="hint">Real ones only. One per line: What they said | Their name</span><textarea class="input" name="testimonials" rows="3">${esc(toLines(b.testimonials, ['quote', 'by']))}</textarea></label>
+        <label class="field">Frequently asked questions <span class="hint">One per line: Question? | Answer</span><textarea class="input" name="faqs" rows="3">${esc(toLines(b.faqs, ['q', 'a']))}</textarea></label>
+        <label class="field">Facebook page link<input class="input" name="facebook" value="${esc(b.facebook)}" placeholder="https://facebook.com/yourbusiness"></label>
         <label class="field">Opening hours<input class="input" name="hours" value="${esc(b.hours)}" placeholder="Mon–Sat 9am–7pm"></label>
         <label class="field">Instagram<input class="input" name="instagram" value="${esc(b.instagram)}" placeholder="@yourbusiness"></label>
         <label class="field">Anything else the AI should know?<textarea class="input" name="extra" rows="3" placeholder="Sections you want, your slogan, specials…">${esc(b.extra)}</textarea></label>
@@ -379,6 +418,9 @@ function readBrief(form) {
     email: v('email'), location: v('location'), hours: v('hours'), instagram: v('instagram'), extra: v('extra'),
     vibe: $('[data-vibes] .on', form)?.dataset.v || 'Modern',
     color: $('[data-colors] .on', form)?.dataset.c || '',
+    tagline: v('tagline'), audience: v('audience'), goals: v('goals'), cta: v('cta'), facebook: v('facebook'),
+    // lists are only sent when the form has the field, so a redesign never wipes what the form did not show
+    ...(form.elements.services ? { services: fromLines(v('services'), ['title', 'desc']), products: fromLines(v('products'), ['name', 'price', 'desc']), pricing: fromLines(v('pricing'), ['name', 'price', 'desc']), testimonials: fromLines(v('testimonials'), ['quote', 'by']), faqs: fromLines(v('faqs'), ['q', 'a']) } : {}),
   };
 }
 
@@ -434,14 +476,39 @@ function bindModel(root) {
   if (sel) sel.onchange = () => { try { localStorage.setItem('aiModel', sel.value); } catch {} };
 }
 
+async function uploadAsset(siteId, file) {
+  const { blob, name } = await shrinkImage(file);
+  const res = await fetch(`/api/sites/${siteId}/assets`, { method: 'POST', headers: { 'x-filename': encodeURIComponent(name), 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || 'That photo could not be uploaded.');
+  return d.path;
+}
+
 async function viewNew() {
   const models = await loadModels();
   app.innerHTML = shell('sites', `
     <div class="wizard">
       ${accountBanner()}
       <div class="page-head"><div><h1>Build a new website</h1><p class="muted">The more you tell us, the better your site. Everything can be changed later.</p></div></div>
+      <section class="card start" data-start>
+        <div class="start-head"><div><h2>Start from your business document</h2><p class="muted small">Optional. Fill in one form and we will read it, so you do not have to type everything here.</p></div><span class="pill changes">DOCX · PDF · text</span></div>
+        <ol class="steps">
+          <li><b>Download</b> the form <a class="btn btn-line btn-sm" href="/api/brief/template.docx" download>Word (.docx)</a> <a class="btn btn-ghost btn-sm" href="/api/brief/template.txt" download>Plain text</a></li>
+          <li><b>Fill it in</b> on your computer or phone. Leave blank what does not apply: we ask instead of inventing.</li>
+          <li><b>Upload</b> it here <label class="btn btn-dark btn-sm filebtn">Choose completed form<input type="file" data-doc accept=".docx,.pdf,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden></label></li>
+        </ol>
+        <p class="doc-status" data-doc-status role="status" aria-live="polite"></p>
+        <div class="followups hidden" data-followups></div>
+      </section>
       <form class="card stack" novalidate>
         ${briefFields()}
+        <div class="section-title">Your logo and photos</div>
+        <p class="small muted">Optional. Your own pictures make the site feel like yours. Until you add them, the site shows clearly marked placeholder pictures.</p>
+        <div class="row2">
+          <label class="field">Logo<input type="file" accept="image/*" data-logo class="input"></label>
+          <label class="field">Photos (up to 6)<input type="file" accept="image/*" multiple data-photos class="input"></label>
+        </div>
+        <div class="thumbs" data-thumbs></div>
         ${modelPicker(models)}
         <div class="section-title">Your web address</div>
         <div class="slug-field"><input name="slug" placeholder="your-business" autocapitalize="off" autocomplete="off" spellcheck="false"><span>.${esc(ME.siteDomain)}</span></div>
@@ -454,6 +521,11 @@ async function viewNew() {
   const form = $('form');
   bindChips(form);
   bindModel(form);
+  try {
+    // Coming from an example on the home page: start with that kind of business.
+    const startType = sessionStorage.getItem('startType');
+    if (startType) { form.type.value = startType; sessionStorage.removeItem('startType'); }
+  } catch {}
   let slugTouched = false;
   const check = bindSlug(form.slug, $('[data-slug-status]'));
   form.slug.addEventListener('input', () => (slugTouched = true));
@@ -463,15 +535,94 @@ async function viewNew() {
       check();
     }
   });
+  // ----- business document: upload, read, pre-fill, ask about what is missing -----
+  const docStatus = $('[data-doc-status]');
+  const setVal = (n, v) => { if (form.elements[n] && v) form.elements[n].value = v; };
+  $('[data-doc]').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    docStatus.className = 'doc-status';
+    docStatus.textContent = `Reading ${file.name}…`;
+    try {
+      const res = await fetch('/api/brief/extract?' + (chosenModel() ? 'model=' + encodeURIComponent(chosenModel()) : ''), { method: 'POST', headers: { 'x-filename': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' }, body: file });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'We could not read that file.');
+      const b = data.brief;
+      for (const n of ['name', 'type', 'description', 'whatsapp', 'phone', 'email', 'location', 'hours', 'instagram', 'tagline', 'audience', 'goals', 'cta', 'facebook']) setVal(n, b[n]);
+      setVal('extra', b.extra || b.about);
+      for (const [n, keys] of [['services', ['title', 'desc']], ['products', ['name', 'price', 'desc']], ['pricing', ['name', 'price', 'desc']], ['testimonials', ['quote', 'by']], ['faqs', ['q', 'a']]]) setVal(n, toLines(b[n], keys));
+      $('details.more', form).open = true;
+      const vibe = VIBES.find((v) => v.toLowerCase() === String(b.vibe || '').toLowerCase());
+      if (vibe) $$('[data-vibes] .chip', form).forEach((c) => c.classList.toggle('on', c.dataset.v === vibe));
+      if (b.color) {
+        let chip = $$('[data-colors] [data-c]', form).find((c) => c.dataset.c.toLowerCase() === b.color.toLowerCase());
+        if (!chip) {
+          chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'chip';
+          chip.dataset.c = b.color;
+          chip.textContent = b.color;
+          $('[data-colors]', form).append(chip);
+          bindChips(form);
+        }
+        $$('[data-colors] [data-c]', form).forEach((c) => c.classList.toggle('on', c === chip));
+      }
+      if (b.name) form.slug.value = slugify(b.name), check();
+      docBrief = { about: b.about || '' };
+      docStatus.className = 'doc-status ok';
+      docStatus.textContent = `✓ Read ${file.name}: ${data.found.length} section${data.found.length === 1 ? '' : 's'} filled in${data.source === 'ai' ? ' (the AI picked the facts out of your document, please check them)' : ''}. Check the form below.`;
+      showFollowups(data.questions);
+    } catch (err) {
+      docStatus.className = 'doc-status bad';
+      docStatus.textContent = err.message;
+    }
+    e.target.value = '';
+  };
+  let docBrief = {};
+  const FOLLOW_TARGET = { name: 'name', type: 'type', contact: 'phone', description: 'description', services: 'services', location: 'location', hours: 'hours', testimonials: 'testimonials' };
+  function showFollowups(questions) {
+    const box = $('[data-followups]');
+    if (!questions.length) return box.classList.add('hidden');
+    box.classList.remove('hidden');
+    box.innerHTML = `<h3>A few things we still need</h3><p class="small muted">We will not make these up. Answer what you can, or skip them and the site simply leaves them out.</p>
+      <ul>${questions.map((q) => `<li><div><b>${esc(q.question)}</b><span class="small muted"> ${esc(q.why)}</span></div><button type="button" class="btn btn-line btn-sm" data-ans="${esc(q.key)}">Answer</button></li>`).join('')}</ul>`;
+    $$('[data-ans]', box).forEach((b) => (b.onclick = () => {
+      if (b.dataset.ans === 'images') return $('[data-photos]', form).focus();
+      const el = form.elements[FOLLOW_TARGET[b.dataset.ans]];
+      if (!el) return;
+      $('details.more', form).open = true;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus();
+    }));
+  }
+  $('[data-photos]', form).onchange = (e) => {
+    const files = [...e.target.files].slice(0, 6);
+    $('[data-thumbs]', form).innerHTML = files.map((f) => `<img alt="" src="${URL.createObjectURL(f)}">`).join('');
+  };
+
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const brief = readBrief(form);
+    const brief = { ...docBrief, ...readBrief(form) };
     if (!brief.name) return ($('[data-err]').textContent = 'Tell us your business name.');
     const btn = $('button.btn-gold', form);
     btn.disabled = true;
     $('[data-err]').textContent = '';
     try {
-      const { site, jobId } = await api('/sites', { method: 'POST', body: { brief, slug: slugify(form.slug.value) || undefined, model: chosenModel() || undefined } });
+      const photos = [...($('[data-photos]', form).files || [])].slice(0, 6);
+      const logo = $('[data-logo]', form).files[0];
+      let site;
+      let jobId;
+      if (photos.length || logo) {
+        // Upload the pictures first so the team can build the site around them.
+        ({ site } = await api('/sites', { method: 'POST', body: { brief, slug: slugify(form.slug.value) || undefined, deferBuild: true } }));
+        btn.textContent = 'Uploading your photos…';
+        brief.images = [];
+        for (const f of photos) brief.images.push(await uploadAsset(site.id, f));
+        if (logo) brief.logo = await uploadAsset(site.id, logo);
+        ({ jobId } = await api(`/sites/${site.id}/regenerate`, { method: 'POST', body: { brief, model: chosenModel() || undefined } }));
+      } else {
+        ({ site, jobId } = await api('/sites', { method: 'POST', body: { brief, slug: slugify(form.slug.value) || undefined, model: chosenModel() || undefined } }));
+      }
       try {
         await runJob(jobId, `Building ${brief.name}`, site.id);
       } catch (err) {
@@ -526,7 +677,7 @@ async function viewBuilder(id) {
   }
   let { site, versions } = data;
   let editing = false;
-  let tab = 'ai';
+  let tab = 'design';
 
   app.innerHTML = `<div class="builder" data-mtab="preview">
     <div class="bbar">
@@ -534,13 +685,14 @@ async function viewBuilder(id) {
       <div class="title"><b data-name></b><a data-url target="_blank" rel="noopener"></a></div>
       <span data-pill class="hide-m"></span>
       <div class="spacer"></div>
-      <div class="seg hide-m" data-device><button data-d="desktop" class="on">Desktop</button><button data-d="phone">Phone</button></div>
+      <div class="seg hide-m" data-device role="group" aria-label="Preview size"><button data-d="desktop" class="on">Desktop</button><button data-d="tablet">Tablet</button><button data-d="phone">Phone</button></div>
+      <button class="btn btn-line btn-sm" data-qr title="Open this preview on your phone">📱 <span class="hide-m">Test on my phone</span></button>
       <button class="btn btn-line btn-sm" data-edit><span class="hide-m">✎ Edit text & photos</span><span class="m-only">✎ Edit</span></button>
       <button class="btn btn-dark btn-sm" data-publish>Publish</button>
     </div>
     <div class="bmain">
       <aside class="side">
-        <div class="tabs"><button data-tab="ai">✨ AI</button><button data-tab="history">History</button><button data-tab="settings">Settings</button></div>
+        <div class="tabs"><button data-tab="design">🎨 Design</button><button data-tab="ai">✨ AI</button><button data-tab="checks">Checks</button><button data-tab="history">History</button><button data-tab="settings">Settings</button></div>
         <div class="content" data-panel></div>
       </aside>
       <section class="stage">
@@ -550,7 +702,7 @@ async function viewBuilder(id) {
       </section>
     </div>
     <nav class="mtabs">
-      <button data-m="preview" class="on"><b>◱</b>Preview</button><button data-m="ai"><b>✨</b>AI</button>
+      <button data-m="preview" class="on"><b>◱</b>Preview</button><button data-m="design"><b>🎨</b>Design</button><button data-m="ai"><b>✨</b>AI</button>
       <button data-m="history"><b>↺</b>History</button><button data-m="settings"><b>⚙</b>Settings</button>
     </nav>
     <input type="file" accept="image/*" data-file hidden>
@@ -606,6 +758,7 @@ async function viewBuilder(id) {
   $$('[data-device] button').forEach((b) => (b.onclick = () => {
     $$('[data-device] button').forEach((x) => x.classList.toggle('on', x === b));
     $('[data-frame]').classList.toggle('phone', b.dataset.d === 'phone');
+    $('[data-frame]').classList.toggle('tablet', b.dataset.d === 'tablet');
   }));
 
   // ----- edit text & photos (in place) -----
@@ -769,10 +922,142 @@ async function viewBuilder(id) {
   // ----- side panels -----
   function renderPanel() {
     $$('.side .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    if (tab === 'checks') return renderChecks();
     if (tab === 'history') return renderHistory();
     if (tab === 'settings') return renderSettings();
+    if (tab === 'design') return renderDesign();
     return renderAI();
   }
+
+  // ----- design: instant changes, no AI -----
+  const SWATCHES = ['#2563eb', '#0f766e', '#16a34a', '#ca8a04', '#ea580c', '#dc2626', '#be185d', '#7c3aed', '#111827'];
+  async function renderDesign() {
+    panel.innerHTML = '<p class="muted small">Loading your design…</p>';
+    let r;
+    try {
+      r = await api(`/sites/${site.id}/design`);
+    } catch (e) {
+      panel.innerHTML = `<p class="error-text">${esc(e.message)}</p>`;
+      return;
+    }
+    if (tab !== 'design') return;
+    const d = r.design;
+    if (!document.querySelector('link[data-dfonts]')) {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.dataset.dfonts = '';
+      l.href = `https://fonts.googleapis.com/css2?${r.directions.map((x) => x.fonts).join('&')}&display=swap`;
+      document.head.append(l);
+    }
+    const download = `<div class="stack"><div class="section-title">Take it with you</div>
+      <a class="btn btn-line" href="/api/sites/${site.id}/export.zip" download>⬇ Download website (ZIP)</a>
+      <p class="small muted">Plain HTML and your photos. Works on any web host, or open it on your computer.</p></div>`;
+    if (!d.supported) {
+      panel.innerHTML = `<div class="notice">This page was made before the designer existed, so style and layout can't be changed here. Use <b>Settings → Redesign</b> to rebuild it, then come back.</div>${download}`;
+      return;
+    }
+    const secs = d.sections;
+    panel.innerHTML = `
+      <p class="muted small">Changes apply straight away and cost nothing. Your own text and photo edits are kept. Every change is saved in History.</p>
+      <div class="stack"><div class="section-title">Style</div>
+        <div class="dirs">${r.directions.map((x) => `<button type="button" class="dir ${x.key === d.direction ? 'on' : ''}" data-dir="${x.key}" aria-pressed="${x.key === d.direction}">
+          <span class="aa" style="font-family:'${esc(x.head)}',serif">Aa</span><b>${esc(x.label)}</b><small>${esc(x.hint)}</small></button>`).join('')}</div></div>
+      <div class="stack"><div class="section-title">Brand colour</div>
+        <div class="swatches">${SWATCHES.map((c) => `<button type="button" class="sw ${c === d.color ? 'on' : ''}" style="background:${c}" data-color="${c}" aria-label="Colour ${c}"></button>`).join('')}
+          <label class="sw custom ${SWATCHES.includes(d.color) ? '' : 'on'}" title="Pick any colour"${SWATCHES.includes(d.color) ? '' : ` style="background:${esc(d.color)}"`}><input type="color" value="${esc(/^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#2563eb')}" data-colorpick aria-label="Pick any colour">+</label></div></div>
+      <div class="stack"><div class="section-title">Background</div>
+        <div class="seg tones">${r.tones.map((t) => `<button type="button" class="${t.key === d.tone ? 'on' : ''}" data-tone="${t.key}"><i style="background:${t.bg};border-color:${t.ink}"></i>${esc(t.label)}</button>`).join('')}</div></div>
+      <div class="stack"><div class="section-title">Sections</div>
+        <p class="small muted">Move sections up or down, or hide the ones you don't need. Hidden sections are kept, so you can bring them back.</p>
+        <ol class="secs">${secs.map((x, i) => `<li class="${x.hidden ? 'off' : ''}"><span>${esc(x.label)}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(x.label)} up">↑</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-down="${i}" ${i === secs.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(x.label)} down">↓</button>
+          <button type="button" class="btn btn-line btn-sm" data-vis="${i}">${x.hidden ? 'Show' : 'Hide'}</button></li>`).join('')}</ol></div>
+      <div class="stack"><div class="section-title">Language</div>
+        ${ME.aiEnabled ? `<div class="row"><select class="input" data-lang>${r.languages.map((l) => `<option>${esc(l)}</option>`).join('')}</select>
+          <button type="button" class="btn btn-dark" data-translate>Translate</button></div>
+          <p class="small muted">The AI translates every word on the page (names, prices and phone numbers stay as they are). Uses 1 AI change. Read it through before publishing.</p>`
+        : '<p class="small muted">To write your site in another language, use <b>✎ Edit</b> and type your own words. AI translation turns on once AI is set up.</p>'}</div>
+      ${download}`;
+
+    const apply = async (body, msg) => {
+      if (editing) return toast('Save or cancel your text edits first.', true);
+      panel.classList.add('busy');
+      try {
+        const res = await api(`/sites/${site.id}/design`, { method: 'POST', body });
+        if (!res.unchanged) {
+          await refresh();
+          loadPreview();
+          toast(msg || 'Updated.', false, 1800);
+        } else renderDesign();
+      } catch (e) {
+        fail(e);
+      } finally {
+        panel.classList.remove('busy');
+      }
+    };
+    $$('[data-dir]', panel).forEach((b) => (b.onclick = () => apply({ direction: b.dataset.dir }, `Style: ${b.querySelector('b').textContent}`)));
+    $$('[data-color]', panel).forEach((b) => (b.onclick = () => apply({ color: b.dataset.color }, 'Colour updated.')));
+    $('[data-colorpick]', panel).onchange = (e) => apply({ color: e.target.value }, 'Colour updated.');
+    $$('[data-tone]', panel).forEach((b) => (b.onclick = () => apply({ tone: b.dataset.tone }, 'Background updated.')));
+    const layout = (list) => apply({ order: list.map((x) => x.id), hidden: list.filter((x) => x.hidden).map((x) => x.id) }, 'Layout updated.');
+    const move = (i, j) => { const list = secs.slice(); [list[i], list[j]] = [list[j], list[i]]; layout(list); };
+    $$('[data-up]', panel).forEach((b) => (b.onclick = () => move(+b.dataset.up, +b.dataset.up - 1)));
+    $$('[data-down]', panel).forEach((b) => (b.onclick = () => move(+b.dataset.down, +b.dataset.down + 1)));
+    $$('[data-vis]', panel).forEach((b) => (b.onclick = () => layout(secs.map((x, i) => (i === +b.dataset.vis ? { ...x, hidden: !x.hidden } : x)))));
+    $('[data-translate]', panel)?.addEventListener('click', async () => {
+      const language = $('[data-lang]', panel).value;
+      if (editing) return toast('Save or cancel your text edits first.', true);
+      if (!confirm(`Translate every word on your site into ${language}? Your current version stays in History.`)) return;
+      try {
+        const { jobId } = await api(`/sites/${site.id}/translate`, { method: 'POST', body: { language, model: chosenModel() || undefined } });
+        const job = await runJob(jobId, `Translating into ${language}`, site.id);
+        await loadMe();
+        await refresh();
+        loadPreview();
+        toast(esc(job.message || 'Translated.'), false, 6000);
+      } catch (e) {
+        if (e.code === 'inactive' || e.code === 'ai_limit') planNeeded(e.message);
+        else fail(e);
+      }
+    });
+  }
+
+  async function renderChecks() {
+    panel.innerHTML = '<p class="muted small">Checking your page…</p>';
+    try {
+      const { report } = await api(`/sites/${site.id}/checks`);
+      const names = { seo: 'Search engines', qa: 'Quality', responsive: 'Phones and tablets' };
+      panel.innerHTML = `<p class="muted small">These checks read your page's code. They catch structure problems, not everything a phone shows, so also use <b>Test on my phone</b>.</p>` +
+        Object.entries(report).map(([k, r]) => `<div class="checks"><h3>${names[k]} <span class="pill ${r.failed.length ? 'offline' : 'live'}">${r.failed.length ? r.failed.length + ' to fix' : 'all good'}</span></h3>
+          <ul>${r.failed.map((f) => `<li class="bad">✗ ${esc(f)}</li>`).join('')}${r.passed.map((p) => `<li>✓ ${esc(p)}</li>`).join('')}</ul></div>`).join('');
+    } catch (e) {
+      panel.innerHTML = `<p class="error-text">${esc(e.message)}</p>`;
+    }
+  }
+
+  async function showQr() {
+    const close = modal('<h2>Test on your phone</h2><p class="muted" data-qr-body>Making your link…</p>');
+    try {
+      const r = await api(`/sites/${site.id}/share`);
+      const ov = $('[data-qr-body]');
+      ov.outerHTML = `<div class="qrbox"><div class="qrimg">${r.qrSvg}</div>
+        <div><p>Point your phone's camera at the code. You'll see your site exactly as visitors do, on your own screen.</p>
+        <p class="small muted">The link works for ${r.expiresInHours} hours, needs no login and can only show this one draft. Make a new code any time.</p>
+        <input class="input" readonly value="${esc(r.url)}" data-qr-url onfocus="this.select()">
+        ${r.reachable ? '' : '<p class="notice">This address (localhost or a private network) only works on this computer. A phone can only open it once the site is online, or on the same Wi-Fi using this computer\'s network address.</p>'}
+        <div class="actions"><button class="btn btn-line btn-sm" data-copy>Copy link</button><button class="btn btn-dark btn-sm" data-close>Done</button></div></div></div>
+        <details class="more"><summary>What to check on your phone</summary><ul class="small">
+          <li>The menu button opens and closes, and each link jumps to its section</li><li>The top slideshow fades through photos without jumping</li>
+          <li>Text is easy to read without zooming, and buttons are easy to tap</li><li>Price tables are readable (each row becomes its own card)</li>
+          <li>The contact form opens your email app with the message ready</li><li>The page does not slide sideways, and sections are not cramped</li></ul></details>`;
+      $('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(r.url); toast('Link copied.'); } catch { $('[data-qr-url]').select(); } };
+    } catch (e) {
+      close();
+      fail(e);
+    }
+  }
+  $('[data-qr]').onclick = showQr;
 
   async function renderAI() {
     const L = ME.limits;
@@ -960,14 +1245,15 @@ function viewBilling() {
     ${accountBanner()}
     <div class="page-head"><div><h1>Plan & billing</h1><p class="muted">${cur}</p></div>
       ${ME.user.portalUrl ? `<a class="btn btn-line" href="${esc(ME.user.portalUrl)}" target="_blank" rel="noopener">Manage subscription / cancel ↗</a>` : ''}</div>
+    ${ME.plans.every((p) => p.checkout) ? '' : '<div class="notice"><b>Online card payment is not switched on yet.</b> Nothing is charged on this page. Choosing a plan sends us a request, and your plan is turned on by hand once payment is arranged (bank transfer, WiPay or cash).</div>'}
     <div class="plans">
       ${ME.plans.map((p) => {
         const current = (a.reason === 'subscription' || a.reason === 'manual') && a.plan === p.id;
-        return `<div class="card plan ${true ? 'featured' : ''}">
-          <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(p.name)}</h2>${true ? '<span class="pill changes">Most popular</span>' : ''}</div>
+        return `<div class="card plan featured">
+          <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(p.name)}</h2>${p.checkout ? '' : '<span class="pill draft">Pay by arrangement</span>'}</div>
           <div class="price">${money(p.price)}<small> / month</small></div>
           <ul>${p.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
-          ${current ? '<button class="btn btn-line" disabled>Current plan</button>' : `<button class="btn ${true ? 'btn-gold' : 'btn-dark'}" data-plan="${p.id}">Choose ${esc(p.name)}</button>`}
+          ${current ? '<button class="btn btn-line" disabled>Current plan</button>' : `<button class="btn btn-gold" data-plan="${p.id}">${p.checkout ? `Choose ${esc(p.name)}` : `Request ${esc(p.name)}`}</button>`}
         </div>`;
       }).join('')}
     </div>

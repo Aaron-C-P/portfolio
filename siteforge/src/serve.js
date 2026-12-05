@@ -34,6 +34,10 @@ export async function serveSite(site, reqPath, res) {
   if (!site) return res.status(404).type('html').send(missingPage());
   const owner = await q.get('SELECT * FROM users WHERE id = ?', site.user_id);
   const lim = await limitsFor(owner);
+  if (owner.suspended_at) { // suspended owner: the site and all its media are off, instantly, on every domain
+    res.set('Cache-Control', 'no-store');
+    return res.status(503).type('html').send(offlinePage(site.name));
+  }
   if (site.status !== 'published' || site.admin_locked || !lim.state.active) {
     res.set('Cache-Control', 'no-store');
     return res.status(503).type('html').send(offlinePage(site.name));
@@ -83,7 +87,10 @@ export function renderPage(file) {
     AI_BUSINESS: String(PLANS.business.aiPerMonth),
     SITES_BUSINESS: String(PLANS.starter.sites),
   };
-  const out = raw.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => vars[k] ?? m);
+  // /static files are cached for an hour, so stamp each CSS/JS link with the file's modified time: a deploy is picked up at once.
+  const stamp = (f) => { try { return Math.floor(fs.statSync(path.join(ROOT, 'public', 'static', f)).mtimeMs).toString(36); } catch { return ''; } };
+  const out = raw.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => vars[k] ?? m)
+    .replace(/(["'])\/static\/([\w./-]+\.(?:css|js))\1/g, (m, q, f) => { const v = stamp(f); return v ? `${q}/static/${f}?v=${v}${q}` : m; });
   pageCache.set(file, out);
   return out;
 }

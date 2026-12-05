@@ -33,6 +33,7 @@ export async function startJob({ userId, siteId, kind }, work) {
         result?.message || 'Done', now(), id);
     } catch (e) {
       console.error(`[job ${kind}]`, e);
+      await logAiFailure({ userId, siteId, jobId: id, kind, error: String(e.message || e) });
       await q.run(`UPDATE jobs SET status = 'error', error = ?, finished_at = ? WHERE id = ?`,
         String(e.message || e).slice(0, 500), now(), id);
     }
@@ -63,4 +64,15 @@ async function insertEvent(jobId, ev) {
 export async function getEvents(jobId, userId, after = 0) {
   if (!await q.get('SELECT 1 AS x FROM jobs WHERE id = ? AND user_id = ?', jobId, userId)) return null;
   return await q.all('SELECT seq, at, from_agent AS "from", to_agent AS "to", kind, text FROM agent_events WHERE job_id = ? AND seq > ? ORDER BY seq', jobId, after);
+}
+
+/** Record an AI problem for the admin's "Recent AI failures" list. Never throws: logging must not break a build. */
+export async function logAiFailure({ userId = null, siteId = null, jobId = null, kind = 'generate', error }) {
+  try {
+    await q.run('INSERT INTO ai_failures (user_id, site_id, job_id, kind, error, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      userId, siteId, jobId, kind, String(error || 'Unknown error').slice(0, 500), now());
+    await q.run('DELETE FROM ai_failures WHERE id < (SELECT COALESCE(MAX(id), 0) - 500 FROM ai_failures)');
+  } catch (e) {
+    console.error('[ai_failures] could not log', e.message);
+  }
 }

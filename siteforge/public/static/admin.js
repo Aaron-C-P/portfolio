@@ -26,6 +26,7 @@ async function api(path, body) {
 function stateLabel(c) {
   const s = c.state;
   if (c.isAdmin) return '<span class="pill draft">Admin</span>';
+  if (s.reason === 'suspended') return `<span class="pill offline">Suspended</span><br><span class="muted small">${esc(c.suspendedReason)}</span>`;
   if (s.reason === 'subscription') return `<span class="pill live">Paying · card${s.status === 'past_due' ? ' (past due)' : ''}</span>`;
   if (s.reason === 'manual') return `<span class="pill live">Paying · manual</span>`;
   if (s.reason === 'trial') return `<span class="pill changes">Trial · ends ${nice(s.until)}</span>`;
@@ -33,7 +34,7 @@ function stateLabel(c) {
 }
 
 async function load() {
-  const { totals, clients, sites, plans } = await api('/overview');
+  const { totals, clients, sites, plans, aiFailures, payments } = await api('/overview');
   $('#stats').innerHTML = [
     [`$${totals.mrr}`, 'Monthly revenue'],
     [totals.paying, 'Paying clients'],
@@ -41,6 +42,8 @@ async function load() {
     [totals.inactive, 'Inactive'],
     [totals.liveSites, 'Live websites'],
     [totals.aiCalls, 'AI runs this month'],
+    [totals.suspended, 'Suspended'],
+    [totals.aiFailures24h, 'AI failures, last 24h'],
   ].map(([v, l]) => `<div class="card stat"><b>${v}</b><span>${l}</span></div>`).join('');
 
   $('#clients').innerHTML = `<thead><tr><th>Client</th><th>Status</th><th>Plan</th><th>Paid until</th><th>Sites</th><th>Joined</th><th></th></tr></thead><tbody>
@@ -53,7 +56,8 @@ async function load() {
       <td class="muted">${nice(c.createdAt)}</td>
       <td><button class="btn btn-dark btn-sm" data-save>Save</button>
           <button class="btn btn-line btn-sm" data-trial>+7 trial days</button>
-          <button class="btn btn-ghost btn-sm" data-reset>Reset password</button></td>
+          <button class="btn btn-ghost btn-sm" data-reset>Reset password</button>
+          ${c.isAdmin ? '' : c.suspendedAt ? '<button class="btn btn-dark btn-sm" data-unsuspend>Reinstate</button>' : '<button class="btn btn-line btn-sm" style="color:#c0392b" data-suspend>Suspend…</button>'}</td>
     </tr>`).join('') || '<tr><td colspan="7" class="muted">No clients yet.</td></tr>'}</tbody>`;
 
   $('#sites').innerHTML = `<thead><tr><th>Website</th><th>Owner</th><th>Status</th><th>Custom domain</th><th>Updated</th><th></th></tr></thead><tbody>
@@ -81,6 +85,21 @@ async function load() {
       }
     };
   });
+  $$('#clients tr[data-id]').forEach((tr) => {
+    const id = tr.dataset.id;
+    const sb = $('[data-suspend]', tr);
+    if (sb) sb.onclick = () => askSuspend(id, $('b', tr).textContent);
+    const ub = $('[data-unsuspend]', tr);
+    if (ub) ub.onclick = () => confirm('Reinstate this account? They can log in again and their live websites go back online.') && act(() => api('/users/' + id + '/unsuspend', {}), 'Account reinstated.');
+  });
+  const tick = (ok, text) => '<li style="color:' + (ok ? '#15803d' : '#c0392b') + '">' + (ok ? '✓ ' : '✗ ') + text + '</li>';
+  $('#payments').innerHTML = '<p>' + (payments.live ? '<b style="color:#15803d">Card payments are connected</b> through ' + esc(payments.provider) + '.' : '<b style="color:#c0392b">Card payments are not connected.</b> Clients see “Request plan”, nothing is charged, and you switch plans on by hand (Paid until).') + '</p>' +
+    '<ul style="list-style:none;padding:0;margin-top:8px;display:grid;gap:4px;font-size:.9rem">' +
+    tick(payments.checkoutLinks.starter, 'Checkout link set (LEMON_CHECKOUT_STARTER)') + tick(payments.webhookSecret, 'Webhook secret set (LEMON_WEBHOOK_SECRET)') + tick(payments.variantMapping, 'Variant id mapped to the plan (LEMON_VARIANT_STARTER)') + '</ul>' +
+    '<p class="muted small" style="margin-top:8px">Webhook address to add in ' + esc(payments.provider) + ': <code>' + esc(payments.webhookUrl) + '</code>. Card details are handled entirely by the provider’s checkout; this app never sees or stores them.</p>';
+  $('#failures').innerHTML = aiFailures.length
+    ? aiFailures.map((f) => '<div style="padding:14px 0;border-bottom:1px solid #eee"><b>' + (f.kind === 'edit' ? 'Edit' : 'Generate') + '</b> <span class="muted">· ' + esc(f.site_name || 'unknown site') + (f.email ? ' · ' + esc(f.email) : '') + ' · ' + new Date(f.created_at).toLocaleString() + '</span><div style="color:#c0392b;font-family:ui-monospace,monospace;font-size:13px;margin-top:4px">' + esc(f.error) + '</div></div>').join('')
+    : '<p class="muted" style="padding:14px 0">No AI failures logged. Problems with AI builds and edits will appear here.</p>';
   $$('#sites tr[data-site]').forEach((tr) => {
     const id = tr.dataset.site;
     $('[data-sitesave]', tr).onclick = () => act(() => api(`/sites/${id}`, { customDomain: $('[data-domain]', tr).value }), 'Website updated.');
@@ -106,6 +125,20 @@ async function loadUsage() {
     '<td style="min-width:120px"><div class="meter"><i style="width:' + Math.max(2, (s.totalBytes / max) * 100) + '%"></i></div></td></tr>').join('');
   $('#usage').innerHTML = '<thead><tr><th>Website</th><th>Bucket</th><th>Files</th><th>Database</th><th>In memory now</th><th>Total</th><th></th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="7" class="muted">No websites yet.</td></tr>') + '</tbody>';
+}
+
+function askSuspend(id, who) {
+  const d = $('#sus');
+  $('#sustitle').textContent = 'Suspend ' + who;
+  $('#susreason').value = '';
+  d.showModal();
+  $('#suscancel').onclick = () => d.close();
+  $('#susgo').onclick = async () => {
+    const reason = $('#susreason').value.trim();
+    if (reason.length < 5) return toast('Please give a reason the user will understand.', true);
+    d.close();
+    await act(() => api('/users/' + id + '/suspend', { reason }), 'Account suspended. Their websites are offline.');
+  };
 }
 
 async function act(fn, msg) {

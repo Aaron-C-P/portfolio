@@ -7,15 +7,31 @@
 // Everything they say is recorded (agent_events) so the owner can watch the team work. If the writer fails, times out
 // or goes overboard, it reports to the lead, who tightens the plan (smaller passes, shorter budget, then the built-in copy),
 // so a build always finishes. With no AI key the same team runs offline with built-in writing: free to demo and to test.
+import crypto from 'node:crypto';
 import { templateSite, pickVibe } from './templates.js';
-import { aiEnabled, generateSite, writeCopy, cleanHtml } from './ai.js';
+import { aiEnabled, writeCopy, cleanHtml } from './ai.js';
+import { designSpec, describeSpec, renderSite } from './library.js';
+import { missingInfo } from './brief.js';
+import { checkPage } from './qa.js';
 
+// Each agent owns one job and only reports what it actually did: the research agent's gaps come from missingInfo(),
+// the design agent's choices from designSpec(), the QA and responsive agents' findings from real checks on the finished HTML.
 export const TEAM = {
   lead: { name: 'Lead Developer', badge: 'LD' },
+  research: { name: 'Research', badge: 'RS' },
+  design: { name: 'Design', badge: 'DS' },
   writer: { name: 'Content Writer', badge: 'CW' },
+  marketing: { name: 'Marketing', badge: 'MK' },
   builder: { name: 'Page Builder', badge: 'PB' },
+  seo: { name: 'SEO', badge: 'SE' },
+  qa: { name: 'Quality', badge: 'QA' },
+  responsive: { name: 'Responsive', badge: 'RT' },
   system: { name: 'Studio', badge: 'S' },
 };
+
+// Identical requests (same brief, same sections, same length) reuse earlier copy instead of paying for it again.
+const copyCache = new Map();
+const cacheKey = (brief, units, scale) => crypto.createHash('sha1').update(JSON.stringify([brief, units.map((u) => u.id), scale])).digest('hex');
 
 export const LIMITS = {
   perPass: 2, // sections the writer may take on at once
@@ -89,12 +105,38 @@ const withTimeout = (p, ms, label) =>
  * Runs the team. `emit(event)` records each message; `progress(pct, text)` drives the progress bar.
  * `deps` lets tests swap in a misbehaving writer: { writer(units, ctx) -> copy, builder(brief, copy) -> html }.
  */
-export async function buildWithTeam(brief, { emit = () => {}, progress = () => {}, model, deps = {}, limits = LIMITS, pace = 0 } = {}) {
+export async function buildWithTeam(brief, { emit = () => {}, progress = () => {}, model, deps = {}, limits = LIMITS, pace = 0, onFailure = null } = {}) {
   const nap = () => (pace ? new Promise((r) => setTimeout(r, pace)) : null); // lets the owner read the conversation when the team is fast
-  const say = (from, to, kind, text) => emit({ from, to, kind, text });
+  const say = (from, to, kind, text) => {
+    emit({ from, to, kind, text });
+    if (kind === 'fail' && onFailure) Promise.resolve(onFailure(`${TEAM[from]?.name || from}: ${text}`)).catch(() => {});
+  };
   const online = deps.writer ? true : aiEnabled();
-  const writerFn = deps.writer || (online ? (units, ctx) => writeCopy({ brief, units, scale: ctx.scale, model }) : async (units) => offlineCopy(brief, units.map((u) => u.id)));
-  const stats = { passes: 0, failures: 0, replans: 0, fallbackUnits: [] };
+  const tokens = { input_tokens: 0, output_tokens: 0, calls: 0 };
+  const stats = { passes: 0, failures: 0, replans: 0, fallbackUnits: [], cacheHits: 0, aiCalls: 0 };
+  const aiWriter = async (units, ctx) => {
+    const key = cacheKey(brief, units, ctx.scale);
+    if (copyCache.has(key)) {
+      stats.cacheHits++;
+      say('writer', 'lead', 'info', `Reused saved wording for ${units.map((u) => u.id).join(' and ')} (same details as an earlier build, so no AI call was needed).`);
+      return copyCache.get(key);
+    }
+    const out = await writeCopy({ brief, units, scale: ctx.scale, model, onUsage: (u) => { tokens.input_tokens += u?.input_tokens || 0; tokens.output_tokens += u?.output_tokens || 0; tokens.calls++; stats.aiCalls++; } });
+    if (copyCache.size > 200) copyCache.delete(copyCache.keys().next().value);
+    if (!reviewCopy(brief, out, units, ctx.scale).length) copyCache.set(key, out); // only good wording is worth keeping
+    return out;
+  };
+  const writerFn = deps.writer || (online ? aiWriter : async (units) => offlineCopy(brief, units.map((u) => u.id)));
+
+  // Research: what did the owner tell us, and what is missing? (Real gap check, no AI call.)
+  progress(2, 'The research agent is reading your details…');
+  const gaps = missingInfo(brief);
+  const supplied = ['phone', 'whatsapp', 'email', 'location', 'hours', 'description', 'tagline', 'about'].filter((k) => brief[k]).length + ['services', 'products', 'pricing', 'faqs', 'testimonials', 'images'].filter((k) => (brief[k] || []).length).length;
+  say('research', 'lead', 'info', `Read the brief for ${brief.name}: ${supplied} detail${supplied === 1 ? '' : 's'} supplied. ${gaps.length ? `Still missing: ${gaps.slice(0, 4).map((g) => g.key).join(', ')}. I will leave those out or mark them as placeholders rather than invent them.` : 'Nothing important is missing.'}`);
+
+  // Design: pick the layout from the library for this kind of business. (Pure function, no AI call.)
+  const spec = designSpec(brief);
+  say('design', 'builder', 'info', `Chose the “${spec.label}” layout: ${spec.hero} hero${spec.slides ? ` with ${spec.slides} photo slides` : ''}, sections ${spec.sections.join(', ')}. All from the tested component library.`);
 
   progress(4, 'The lead developer is planning…');
   const plan = makePlan(brief);
@@ -149,23 +191,21 @@ export async function buildWithTeam(brief, { emit = () => {}, progress = () => {
     }
   }
 
+  // Marketing: turn the owner's goals into the call to action and value proposition. (Derived from the brief, no AI call.)
   await nap();
+  const ctaTarget = brief.whatsapp ? 'WhatsApp' : brief.phone ? 'a phone call' : brief.email ? 'email' : 'the contact section';
+  say('marketing', 'builder', 'info', `Primary call to action: “${spec.cta}” opening ${ctaTarget}. ${brief.tagline ? 'Headline uses your own tagline.' : 'Headline is your business name with the opening line as the value proposition.'}${brief.audience ? ` Written for ${brief.audience.slice(0, 60)}.` : ''}`);
+
   progress(74, 'The page builder is assembling the site…');
   say('lead', 'builder', 'task', `Build the page from the approved plan and words (${stats.failures ? `${stats.failures} writer problem${stats.failures > 1 ? 's' : ''} handled` : 'no problems'}).`);
   const pageCopy = { hero: copy.hero, services: copy.services, about: copy.about };
   let html;
-  let usage = null;
-  let usedModel = null;
   try {
-    if (deps.builder) html = await deps.builder(brief, pageCopy);
-    else if (online) {
-      const r = await generateSite(brief, (p, m) => progress(74 + Math.round(((p || 0) / 100) * 20), m || 'The page builder is designing…'), { model, copy: pageCopy });
-      html = r.html;
-      usage = r.usage;
-      usedModel = r.model;
-    } else html = templateSite(brief, pageCopy);
+    // The builder fills library components. It never asks the AI to write a whole page.
+    html = deps.builder ? await deps.builder(brief, pageCopy) : renderSite(brief, pageCopy, spec);
+    if (!deps.builder) say('builder', 'lead', 'info', `Assembled ${spec.sections.length + 2} library components, ${Math.round(Buffer.byteLength(html) / 1024)} KB. Estimated AI tokens saved against writing the page by hand: about ${Math.round(Buffer.byteLength(html) / 3.5).toLocaleString()}.`);
   } catch (e) {
-    say('builder', 'lead', 'fail', `The designer failed (${String(e.message || e).slice(0, 100)}). Using the built-in design.`);
+    say('builder', 'lead', 'fail', `The builder failed (${String(e.message || e).slice(0, 100)}). Using the built-in design.`);
     html = templateSite(brief, pageCopy);
   }
   html = cleanHtml(html);
@@ -178,8 +218,20 @@ export async function buildWithTeam(brief, { emit = () => {}, progress = () => {
     say('lead', 'builder', 'replan', `The page is not right (${size > limits.maxHtmlBytes ? `${Math.round(size / 1024)} KB is too big` : missing.length ? `missing ${missing.join(', ')}` : 'name missing'}). Switching to the built-in design.`);
     html = cleanHtml(templateSite(brief, pageCopy));
   }
+
+  // SEO, quality and responsive agents inspect the real finished HTML.
+  await nap();
+  progress(90, 'Checking search, quality and phone layout…');
+  const report = checkPage(html, brief);
+  for (const [agent, label] of [['seo', 'SEO'], ['qa', 'Quality'], ['responsive', 'Responsive']]) {
+    const r = report[agent];
+    say(agent, 'lead', r.failed.length ? 'fail' : 'check', r.failed.length ? `${label} check found ${r.failed.length} problem${r.failed.length > 1 ? 's' : ''}: ${r.failed.join('; ')}.` : `${label} check passed (${r.passed.length} checks): ${r.passed.slice(0, 3).join(', ')}.`);
+  }
+  stats.checks = { passed: Object.values(report).reduce((n, r) => n + r.passed.length, 0), failed: Object.values(report).reduce((n, r) => n + r.failed.length, 0) };
   await nap();
   progress(97, 'Final check…');
-  say('lead', 'system', 'approve', `Approved. ${Math.round(Buffer.byteLength(html) / 1024)} KB page, ${stats.passes} writing pass${stats.passes > 1 ? 'es' : ''}, ${stats.replans} plan change${stats.replans === 1 ? '' : 's'}.`);
+  say('lead', 'system', 'approve', `Approved. ${Math.round(Buffer.byteLength(html) / 1024)} KB page, ${stats.passes} writing pass${stats.passes > 1 ? 'es' : ''}, ${stats.replans} plan change${stats.replans === 1 ? '' : 's'}${stats.cacheHits ? `, ${stats.cacheHits} reused` : ''}.`);
+  const usage = tokens.calls ? { input_tokens: tokens.input_tokens, output_tokens: tokens.output_tokens } : null;
+  const usedModel = null;
   return { html, usage, model: usedModel, stats, copy };
 }

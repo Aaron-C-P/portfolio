@@ -102,11 +102,38 @@ Every AI build or change counts against the plan's monthly limit (`AI_LIMIT_*`).
 shows AI runs and tokens used this month. Check Anthropic's current prices and set the limits so
 each plan stays comfortably profitable.
 
+The AI only writes the words now (a few short sections at a time); the page itself is assembled from the built-in
+component library, so a build costs a fraction of what a whole-page generation did. Identical requests are served
+from a cache.
+
+## 8. Moderation: suspending an account
+
+In **/admin > Clients**, press **Suspend…** and write the reason (the user sees it when they try to log in). At once:
+every website of theirs answers "offline" (503), their login sessions are ended, running builds are stopped, shared
+preview links stop working and they cannot log back in. Nothing is deleted. **Reinstate** puts everything back.
+Each suspend and reinstate is recorded in the `admin_actions` table.
+
+## 9. When AI fails
+
+Every failed AI build, edit, document reading or writer step is logged in the `ai_failures` table (the newest 500 are
+kept) and shown under **Recent AI failures** on /admin, with a 24-hour count at the top. Sites still finish with the
+built-in wording, so a failure there means "worse words", not "no website".
+
+## 10. Phone previews and the business form
+
+- **Test on my phone** shows a QR code for a signed link (`/p/<site>/<token>/`) that works for 24 hours without login.
+  It only works on a phone once `APP_URL` is a public address; on localhost the app says so.
+- Clients can download the business information form (`/api/brief/template.docx` or `.txt`), fill it in and upload it
+  (DOCX, PDF with selectable text, or TXT). Missing answers become follow-up questions; nothing is guessed. Scanned
+  PDFs (photos of paper) are not read.
+- Example sites, built with the same library and clearly fictional businesses, are at `/examples/<key>`
+  (restaurant, salon, trades, consulting, fashion, tech).
+
 ## Supabase (permanent database and files)
 
 1. Create a Supabase project. In **Project Settings > Database** copy the **Transaction pooler** connection string (port 6543) into the host's `DATABASE_URL`.
 2. In **Storage** create a private bucket (for example `client-sites`) and, under **S3 connection**, create access keys. Set `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`.
-3. Also set `APP_URL` (your public URL), `ADMIN_EMAILS` (who is admin) and optionally `OPENROUTER_API_KEY`.
+3. Also set `APP_URL` (your public URL), `ADMIN_EMAILS` (who is admin), `APP_SECRET` (a long random string that signs phone-preview links) and optionally `OPENROUTER_API_KEY`.
 4. The tables are created automatically on first start.
 
 Try it locally with dummy data first: `node scripts/demo-server.mjs`, then in another terminal `node scripts/seed-demo.mjs http://localhost:3077 30`. Log in as `admin@demo.test` (admin) or `tenant1@demo.test` (a tenant), password `demo-password-1`. Run the tests with `npm test`.

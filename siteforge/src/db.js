@@ -155,6 +155,31 @@ CREATE TABLE IF NOT EXISTS agent_events (
   PRIMARY KEY (job_id, seq)
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+
+-- Every AI problem, so the owner can see issues are happening (generation errors, writer failures, fallbacks).
+CREATE TABLE IF NOT EXISTS ai_failures (
+  id          BIGSERIAL PRIMARY KEY,
+  user_id     BIGINT,
+  site_id     TEXT,
+  job_id      TEXT,
+  kind        TEXT,
+  error       TEXT NOT NULL,
+  created_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_failures_time ON ai_failures(created_at);
+
+-- What the admin did to whom (suspensions and reinstatements).
+CREATE TABLE IF NOT EXISTS admin_actions (
+  id          BIGSERIAL PRIMARY KEY,
+  admin_id    BIGINT,
+  user_id     BIGINT,
+  action      TEXT NOT NULL,
+  reason      TEXT,
+  created_at  BIGINT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS billing_events (
   id          BIGSERIAL PRIMARY KEY,
   provider    TEXT,

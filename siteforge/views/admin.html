@@ -25,11 +25,24 @@
   <div class="card table-wrap"><table id="clients"></table></div>
   <h2 style="margin:28px 0 12px">Websites</h2>
   <div class="card table-wrap"><table id="sites"></table></div>
+  <h2 style="margin:28px 0 12px">Payments</h2>
+  <div class="card" id="payments" style="padding:14px 20px"></div>
+  <h2 style="margin:28px 0 12px">Recent AI failures</h2>
+  <div class="card" id="failures" style="padding:6px 20px"></div>
   <h2 style="margin:28px 0 12px">What each website costs to host</h2>
   <div class="stats" id="usage-stats"></div>
   <div class="card table-wrap" style="margin-top:12px"><table id="usage"></table></div>
   <p class="muted small" style="margin-top:18px">“Paid until” is for clients who pay you outside the card checkout (WiPay invoice, bank transfer, cash). Their sites stay online until that date.</p>
 </main>
+<dialog id="sus" style="border:0;border-radius:18px;padding:24px;width:min(480px,92vw)">
+  <form method="dialog" style="display:grid;gap:12px" id="susform">
+    <h2 id="sustitle">Suspend account</h2>
+    <p class="muted small">This locks the user out at once and takes all their websites and files offline. Nothing is deleted, and you can switch it back at any time.</p>
+    <label><b>Reason</b> <span class="muted small">(shown to the user when they try to log in)</span>
+      <textarea class="input" id="susreason" rows="4" maxlength="500" placeholder="What happened, which rule it breaks, and how they can appeal." style="width:100%;margin-top:6px"></textarea></label>
+    <div style="display:flex;gap:8px"><button class="btn btn-sm" style="background:#c0392b;color:#fff" id="susgo" type="button">Suspend account</button><button class="btn btn-line btn-sm" type="button" id="suscancel">Cancel</button></div>
+  </form>
+</dialog>
 <div class="toasts" id="toasts"></div>
 <script type="module" src="/static/admin.js"></script>
 </body>

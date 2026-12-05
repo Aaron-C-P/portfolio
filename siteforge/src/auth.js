@@ -64,7 +64,8 @@ export async function loadUser(req, _res, next) {
       sha256(token),
       now(),
     );
-    if (row) req.user = row;
+    if (row && row.suspended_at && !row.is_admin) await q.run('DELETE FROM sessions WHERE user_id = ?', row.id); // suspended: logged out at once
+    else if (row) req.user = row;
   }
   next();
 }
@@ -98,6 +99,8 @@ export function sameOriginOnly(req, res, next) {
 export function accountState(user) {
   const t = now();
   if (user.is_admin) return { active: true, plan: 'business', reason: 'admin' };
+  // Suspended by the owner: nothing of theirs is online and nothing can bring it back except the owner.
+  if (user.suspended_at) return { active: false, plan: 'none', reason: 'suspended', suspendedReason: user.suspended_reason || '' };
   const paidPlan = PLANS[user.plan] && user.plan !== 'trial' ? user.plan : 'starter';
   const subOk =
     ['active', 'on_trial', 'past_due'].includes(user.sub_status) ||

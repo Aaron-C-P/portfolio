@@ -3,6 +3,7 @@
 // With no key at all, new sites are built from the built-in template, so the whole product
 // can be demoed for free.
 import { config } from './config.js';
+import { briefToText } from './brief.js';
 import { templateSite } from './templates.js';
 import { listModels, resolveModelChain, dailyBudget, recordCall, providerName } from './models.js';
 
@@ -39,27 +40,6 @@ Rules:
 - Change only what the request needs. Keep everything else exactly as it is, including the owner's own wording.
 ${SHARED_RULES}
 - If the request can't be done in a static site (online payments, booking systems, logins), make the closest sensible change (for example a WhatsApp booking button) and say so in the SUMMARY.`;
-
-function briefToText(b) {
-  const lines = [
-    ['Business name', b.name],
-    ['Type of business', b.type],
-    ['What they do / description', b.description],
-    ['Location / address', b.location],
-    ['Phone', b.phone],
-    ['WhatsApp', b.whatsapp],
-    ['Email', b.email],
-    ['Instagram', b.instagram],
-    ['Opening hours', b.hours],
-    ['Style / vibe', b.vibe],
-    ['Brand color', b.color],
-    ['Anything else', b.extra],
-  ];
-  return lines
-    .filter(([, v]) => v && String(v).trim())
-    .map(([k, v]) => `${k}: ${String(v).trim()}`)
-    .join('\n');
-}
 
 // ---------------------------------------------------------------------------------------
 // Transport
@@ -315,7 +295,7 @@ Reply with ONE JSON object only, no markdown, using exactly the section ids you 
 Hard rules: stay inside each word budget. Never invent phone numbers, addresses, prices, awards, years in business or customer names. Use only facts from the brief.`;
 
 /** The content writer agent: copy for a few sections at a time, inside a word budget. */
-export async function writeCopy({ brief, units, scale = 1, model }) {
+export async function writeCopy({ brief, units, scale = 1, model, onUsage }) {
   const ask = units.map((u) => `- ${u.id} (${u.title}): max ${Math.round(u.budget * scale)} words`).join('\n');
   const r = await complete({
     system: COPY_SYSTEM,
@@ -331,7 +311,68 @@ export async function writeCopy({ brief, units, scale = 1, model }) {
       }
     },
   });
+  onUsage?.(r.usage);
   return r.parsed;
+}
+
+const EXTRACT_SYSTEM = `You read a document a business owner uploaded and extract facts for their website.
+Reply with ONE JSON object only. Allowed keys (omit any you cannot find): name, type, description, tagline, about, audience, goals, cta, phone, whatsapp, email, location, hours, instagram, facebook, tiktok, linkedin, website, color, vibe, services [{title,desc}], products [{name,price,desc}], pricing [{name,price,desc}], faqs [{q,a}], testimonials [{quote,by}].
+Hard rules: copy only what the document says. Never guess or invent anything: no phone numbers, prices, reviews or addresses that are not in the text. If unsure, leave the key out.`;
+
+/** For uploads that are not our form (a business plan, a flyer): pull the facts out with the AI. Text is capped to keep the cost small. */
+export async function extractBriefWithAi(text, model) {
+  const r = await complete({
+    system: EXTRACT_SYSTEM,
+    user: `Document text:
+${String(text).slice(0, 6000)}`,
+    model,
+    parse: (t) => {
+      const m = t.match(/\{[\s\S]*\}/);
+      if (!m) throw new AiError('The AI did not return JSON.', { retryable: true });
+      try { return JSON.parse(m[0]); } catch { throw new AiError('The AI returned broken JSON.', { retryable: true }); }
+    },
+  });
+  return { brief: r.parsed, usage: r.usage };
+}
+
+const TRANSLATE_SYSTEM = `You translate the words of a small business website.
+You get a JSON array of strings. Reply with ONE JSON array only, no markdown: the same number of strings, in the same order, each translated.
+Keep unchanged: business names, people's names, brand names, prices, phone numbers, email addresses, web addresses and @handles.
+Keep the meaning and the tone; keep it short where the original is short (buttons, menu links).`;
+
+/** Translate page strings in small batches. Returns a Map of original → translation and the total token usage. */
+export async function translateTexts(texts, language, { model, onProgress = () => {} } = {}) {
+  if (!aiEnabled()) throw new Error('Translation uses the AI, which is not switched on yet. You can still type your own words with "Edit text & photos".');
+  const batches = [];
+  let cur = [];
+  let size = 0;
+  for (const t of texts) {
+    if (cur.length && (cur.length >= 50 || size + t.length > 3500)) { batches.push(cur); cur = []; size = 0; }
+    cur.push(t);
+    size += t.length;
+  }
+  if (cur.length) batches.push(cur);
+  const map = new Map();
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  for (const [i, batch] of batches.entries()) {
+    onProgress(5 + Math.round((i / batches.length) * 90), `Translating into ${language} (${i + 1} of ${batches.length})…`);
+    const r = await complete({
+      system: TRANSLATE_SYSTEM,
+      user: `Translate into ${language}:\n${JSON.stringify(batch)}`,
+      model,
+      parse: (t) => {
+        const m = t.match(/\[[\s\S]*\]/);
+        let arr;
+        try { arr = JSON.parse(m?.[0] || ''); } catch { throw new AiError('The AI returned a broken translation.', { retryable: true }); }
+        if (!Array.isArray(arr) || arr.length !== batch.length || arr.some((x) => typeof x !== 'string')) throw new AiError('The AI translation did not match the page.', { retryable: true });
+        return arr;
+      },
+    });
+    r.parsed.forEach((t, j) => map.set(batch[j], t.trim().slice(0, batch[j].length * 3 + 40)));
+    usage.input_tokens += r.usage?.input_tokens || 0;
+    usage.output_tokens += r.usage?.output_tokens || 0;
+  }
+  return { map, usage };
 }
 
 export { listModels };

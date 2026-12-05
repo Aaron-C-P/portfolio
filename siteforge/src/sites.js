@@ -8,10 +8,17 @@ import {
   createUser, startSession, endSession, verifyPassword, requireUser, limitsFor, publicUser, tooManyAttempts,
 } from './auth.js';
 import { storage, invalidate, UPLOAD_TYPES, contentTypeFor } from './storage/index.js';
-import { generateSite, editSite, aiEnabled, listModels } from './ai.js';
+import { generateSite, editSite, aiEnabled, listModels, extractBriefWithAi, translateTexts } from './ai.js';
+import { templateDocx, templateText, extractBrief, zip } from './documents.js';
+import { readDesign, applyDesign, DIRECTIONS, TONES, LANGUAGES, translatableTexts, applyTranslation, exportFiles } from './design.js';
+import { VIBES } from './templates.js';
+import { shareToken, SHARE_TTL_MS, isLocalUrl } from './share.js';
+import { qrSvg } from './qr.js';
+import { checkPage } from './qa.js';
 import { providerName, dailyBudget, isAllowedModel } from './models.js';
 import { templateSite } from './templates.js';
-import { startJob, getJob, addEvent, getEvents } from './jobs.js';
+import { cleanBrief, missingInfo } from './brief.js';
+import { startJob, getJob, addEvent, getEvents, logAiFailure } from './jobs.js';
 import { buildWithTeam } from './agents.js';
 import { siteUsage } from './usage.js';
 import { checkoutAvailable } from './billing.js';
@@ -129,16 +136,6 @@ async function aiAllowed(user, res, { allowDailyFallback = false } = {}) {
   return true;
 }
 
-function cleanBrief(b = {}) {
-  const pick = (k, n = 300) => String(b[k] ?? '').trim().slice(0, n);
-  return {
-    name: pick('name', 80), type: pick('type', 80), description: pick('description', 1500),
-    location: pick('location', 160), phone: pick('phone', 40), whatsapp: pick('whatsapp', 40),
-    email: pick('email', 120), instagram: pick('instagram', 60), hours: pick('hours', 200),
-    vibe: pick('vibe', 40), color: pick('color', 40), extra: pick('extra', 1000),
-  };
-}
-
 // ---------- account ----------
 api.post('/auth/signup', async (req, res) => {
   const email = cleanEmail(req.body?.email);
@@ -162,6 +159,8 @@ api.post('/auth/login', async (req, res) => {
   const user = await q.get('SELECT * FROM users WHERE email = ?', email);
   if (!user || !verifyPassword(String(req.body?.password || ''), user.password_hash))
     return res.status(401).json({ error: 'Wrong email or password.' });
+  if (user.suspended_at && !user.is_admin)
+    return res.status(403).json({ error: `Your account has been suspended.${user.suspended_reason ? ` Reason: ${user.suspended_reason}` : ''}`, code: 'suspended' });
   await startSession(res, user.id);
   res.json({ user: publicUser(user) });
 });
@@ -203,6 +202,49 @@ api.get('/ai/models', requireUser, async (_req, res) => {
   });
 });
 
+// ---------- business information document ----------
+const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+api.get('/brief/template.docx', (_req, res) => {
+  res.set({ 'Content-Type': DOCX_TYPE, 'Content-Disposition': 'attachment; filename="business-information-form.docx"', 'Cache-Control': 'public, max-age=3600' });
+  res.send(templateDocx());
+});
+api.get('/brief/template.txt', (_req, res) => {
+  res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="business-information-form.txt"', 'Cache-Control': 'public, max-age=3600' });
+  res.send(templateText());
+});
+
+// Read an uploaded form (DOCX, PDF or text) and return the brief it describes plus follow-up questions for what is missing.
+api.post('/brief/extract', requireUser, express.raw({ type: () => true, limit: '6mb' }), async (req, res) => {
+  const name = decodeURIComponent(String(req.headers['x-filename'] || 'form.docx'));
+  if (!Buffer.isBuffer(req.body) || req.body.length < 20) return res.status(400).json({ error: 'That file is empty.' });
+  let r;
+  try {
+    r = extractBrief(name, req.body);
+  } catch (e) {
+    return res.status(400).json({ error: String(e.message || 'We could not read that file.').slice(0, 200) });
+  }
+  let source = 'form';
+  // A document that is not our form (a business plan, a flyer): let the AI pull out the facts, if AI is switched on.
+  if (!r.found.length || !r.brief.name) {
+    if (aiEnabled() && r.text.length > 40) {
+      try {
+        const ai = await extractBriefWithAi(r.text, pickModel(req.query.model));
+        if (ai.brief?.name || ai.brief?.description) {
+          r.brief = cleanBrief({ ...ai.brief, ...Object.fromEntries(Object.entries(r.brief).filter(([, v]) => v && (!Array.isArray(v) || v.length))) });
+          r.questions = missingInfo(r.brief);
+          source = 'ai';
+          if (ai.usage) await recordUsage(req.user.id, 'extract', ai.usage);
+        }
+      } catch (e) {
+        await logAiFailure({ userId: req.user.id, kind: 'extract', error: e.message });
+      }
+    }
+    if (source === 'form' && !r.brief.name)
+      return res.status(422).json({ error: 'We could not find your business details in that file. Use the downloadable form, or fill the details in by hand.', code: 'unrecognised' });
+  }
+  res.json({ brief: r.brief, found: r.found, questions: r.questions, source });
+});
+
 // ---------- sites ----------
 api.use('/sites', requireUser);
 
@@ -237,17 +279,19 @@ api.post('/sites', async (req, res) => {
   );
   // A starter page is there straight away, so the owner can watch their site take shape while the team works.
   await q.run('UPDATE sites SET draft_html = ? WHERE id = ?', templateSite(brief), id);
+  if (req.body?.deferBuild) return res.json({ site: siteJson(await q.get('SELECT * FROM sites WHERE id = ?', id)), jobId: null }); // the wizard uploads photos first, then asks for the build
   const userId = req.user.id;
   const model = pickModel(req.body?.model);
   const jobId = await startJob({ userId, siteId: id, kind: 'generate' }, async (update, jid) => {
     try {
-      const { html, usage } = await buildWithTeam(brief, { model, pace: aiEnabled() ? 0 : 700, progress: update, emit: (e) => addEvent(jid, e) });
+      const { html, usage } = await buildWithTeam(brief, { model, pace: aiEnabled() ? 0 : 700, progress: update, emit: (e) => addEvent(jid, e), onFailure: (error) => logAiFailure({ userId, siteId: id, jobId: jid, kind: 'generate', error }) });
       await recordUsage(userId, 'generate', usage);
       await saveDraft(id, html, 'AI built your site', 'ai');
       return { message: 'Your site is ready!' };
     } catch (e) {
       // Never leave a new customer with an empty site: fall back to the built-in design.
       console.warn('[generate] AI failed, using template:', e.message);
+      await logAiFailure({ userId, siteId: id, jobId: jid, kind: 'generate', error: `Fell back to the starter design: ${e.message}` });
       await saveDraft(id, templateSite(brief), 'Built from the starter design (AI was busy)', 'template');
       return { message: 'Your site is ready! (The AI was busy, so we used our starter design. Use “Redesign with AI” in a minute.)' };
     }
@@ -317,12 +361,105 @@ api.post('/sites/:id/regenerate', async (req, res) => {
   const userId = req.user.id;
   const model = pickModel(req.body?.model);
   const jobId = await startJob({ userId, siteId: s.id, kind: 'generate' }, async (update, jid) => {
-    const { html, usage } = await buildWithTeam(brief, { model, pace: aiEnabled() ? 0 : 700, progress: update, emit: (e) => addEvent(jid, e) });
+    const { html, usage } = await buildWithTeam(brief, { model, pace: aiEnabled() ? 0 : 700, progress: update, emit: (e) => addEvent(jid, e), onFailure: (error) => logAiFailure({ userId, siteId: s.id, jobId: jid, kind: 'generate', error }) });
     await recordUsage(userId, 'generate', usage);
     await saveDraft(s.id, html, 'AI rebuilt your site', 'ai');
     return { message: 'Fresh design ready!' };
   });
   res.json({ jobId });
+});
+
+// A link and QR code so the owner can open this draft on a real phone. Signed and expiring; read-only.
+api.get('/sites/:id/share', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const base = config.appUrl.replace(/\/$/, '');
+  const url = `${base}/p/${s.id}/${shareToken(s.id)}/`;
+  res.json({ url, qrSvg: qrSvg(url), expiresInHours: Math.round(SHARE_TTL_MS / 3600000), reachable: !isLocalUrl(url) });
+});
+
+// The same page checks the team runs while building (SEO, quality, responsive), on whatever the draft is now.
+api.get('/sites/:id/checks', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  let brief = {};
+  try { brief = JSON.parse(s.brief || '{}'); } catch {}
+  res.json({ report: checkPage(s.draft_html || '', brief) });
+});
+
+// ---------- design (instant, no AI) ----------
+const SECTION_LABELS = { trust: 'Highlights bar', services: 'Services', products: 'Products / menu', pricing: 'Prices', gallery: 'Photo gallery', about: 'About', testimonials: 'Reviews', faq: 'Questions', cta: 'Call to action', contact: 'Contact' };
+
+api.get('/sites/:id/design', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const current = readDesign(s.draft_html || '');
+  res.json({
+    design: current.supported ? { ...current, sections: current.sections.map((x) => ({ ...x, label: SECTION_LABELS[x.id] || x.id })) } : current,
+    directions: Object.entries(DIRECTIONS).map(([key, d]) => ({ key, ...d, head: VIBES[key].head, body: VIBES[key].body, fonts: VIBES[key].fonts })),
+    tones: Object.entries(TONES).map(([key, t]) => ({ key, label: t.label, bg: t.vars.bg, ink: t.vars.ink })),
+    languages: LANGUAGES,
+  });
+});
+
+api.post('/sites/:id/design', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  if (!s.draft_html) return res.status(400).json({ error: 'Build your site first.' });
+  const b = req.body || {};
+  const choice = {
+    direction: DIRECTIONS[b.direction] ? b.direction : undefined,
+    color: /^#[0-9a-f]{6}$/i.test(String(b.color || '')) ? b.color : undefined,
+    tone: TONES[b.tone] ? b.tone : undefined,
+    order: Array.isArray(b.order) ? b.order.map(String).filter((x) => /^[a-z]{2,20}$/.test(x)).slice(0, 20) : undefined,
+    hidden: Array.isArray(b.hidden) ? b.hidden.map(String).filter((x) => /^[a-z]{2,20}$/.test(x)).slice(0, 20) : undefined,
+  };
+  let html;
+  try {
+    html = applyDesign(s.draft_html, choice);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  if (html === s.draft_html) return res.json({ site: siteJson(s), unchanged: true });
+  const what = [choice.direction && `${DIRECTIONS[choice.direction].label} style`, choice.color && 'colour', choice.tone && `${TONES[choice.tone].label.toLowerCase()} background`, (choice.order || choice.hidden) && 'layout'].filter(Boolean);
+  await saveDraft(s.id, html, `Design: ${what.join(', ') || 'updated'}`, 'design');
+  res.json({ site: siteJson(await q.get('SELECT * FROM sites WHERE id = ?', s.id)) });
+});
+
+api.post('/sites/:id/translate', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const language = LANGUAGES.find((l) => l.toLowerCase() === String(req.body?.language || '').toLowerCase());
+  if (!language) return res.status(400).json({ error: 'Choose a language from the list.' });
+  if (!s.draft_html) return res.status(400).json({ error: 'Build your site first.' });
+  if (!await aiAllowed(req.user, res)) return;
+  const userId = req.user.id;
+  const model = pickModel(req.body?.model);
+  const jobId = await startJob({ userId, siteId: s.id, kind: 'translate' }, async (update) => {
+    const fresh = await q.get('SELECT draft_html FROM sites WHERE id = ?', s.id);
+    const texts = translatableTexts(fresh.draft_html);
+    if (!texts.length) return { message: 'There were no words to translate.' };
+    const { map, usage } = await translateTexts(texts, language, { model, onProgress: update });
+    await recordUsage(userId, 'edit', usage);
+    await saveDraft(s.id, applyTranslation(fresh.draft_html, map, language), `Translated into ${language}`, 'ai');
+    return { message: `Translated into ${language}. Read it through before you publish: the AI can get things wrong.` };
+  });
+  res.json({ jobId });
+});
+
+// The whole site as a ZIP of plain files (index.html + photos), to keep or to host anywhere.
+api.get('/sites/:id/export.zip', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  if (!s.draft_html) return res.status(400).json({ error: 'Build your site first.' });
+  const assets = {};
+  for (const o of await storage.list(`sites/${s.id}/assets/`)) {
+    const body = await storage.get(o.key);
+    if (body) assets[o.key.replace(`sites/${s.id}/`, '')] = body;
+  }
+  const buf = zip(exportFiles(s.draft_html, assets, s.name));
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${s.slug}-website.zip"`, 'Cache-Control': 'no-store' });
+  res.send(buf);
 });
 
 api.post('/sites/:id/restore/:versionId', async (req, res) => {
