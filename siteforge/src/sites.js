@@ -10,7 +10,9 @@ import {
 import { storage, invalidate, UPLOAD_TYPES, contentTypeFor } from './storage/index.js';
 import { generateSite, editSite, aiEnabled, listModels, extractBriefWithAi, translateTexts } from './ai.js';
 import { templateDocx, templateText, extractBrief, zip } from './documents.js';
-import { readDesign, applyDesign, DIRECTIONS, TONES, LANGUAGES, translatableTexts, applyTranslation, exportFiles } from './design.js';
+import { readDesign, applyDesign, DIRECTIONS, TONES, LANGUAGES, translatableTexts, applyTranslation, exportFiles, setOrderSection } from './design.js';
+import { cleanOrdering, ORDER_STATUSES, validStatus } from './shop.js';
+import { cleanQuestions, defaultQuestions, INTAKE_TTL_MS } from './intake.js';
 import { VIBES } from './templates.js';
 import { shareToken, SHARE_TTL_MS, isLocalUrl } from './share.js';
 import { qrSvg } from './qr.js';
@@ -388,7 +390,7 @@ api.get('/sites/:id/checks', async (req, res) => {
 });
 
 // ---------- design (instant, no AI) ----------
-const SECTION_LABELS = { trust: 'Highlights bar', services: 'Services', products: 'Products / menu', pricing: 'Prices', gallery: 'Photo gallery', about: 'About', testimonials: 'Reviews', faq: 'Questions', cta: 'Call to action', contact: 'Contact' };
+const SECTION_LABELS = { order: 'Order form', trust: 'Highlights bar', services: 'Services', products: 'Products / menu', pricing: 'Prices', gallery: 'Photo gallery', about: 'About', testimonials: 'Reviews', faq: 'Questions', cta: 'Call to action', contact: 'Contact' };
 
 api.get('/sites/:id/design', async (req, res) => {
   const s = await ownSite(req, res);
@@ -457,9 +459,116 @@ api.get('/sites/:id/export.zip', async (req, res) => {
     const body = await storage.get(o.key);
     if (body) assets[o.key.replace(`sites/${s.id}/`, '')] = body;
   }
-  const buf = zip(exportFiles(s.draft_html, assets, s.name));
+  const buf = zip(exportFiles(s.draft_html, assets, s.name, `${config.appUrl.replace(/\/$/, '')}/o/${s.id}`));
   res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${s.slug}-website.zip"`, 'Cache-Control': 'no-store' });
   res.send(buf);
+});
+
+// ---------- online ordering ----------
+const parseBrief = (s) => { try { return JSON.parse(s.brief || '{}'); } catch { return {}; } };
+const orderJson = (o) => ({
+  id: o.id, ref: o.ref, status: o.status, name: o.name, phone: o.phone, email: o.email, fulfilment: o.fulfilment, address: o.address,
+  wanted: o.wanted, notes: o.notes, ownerNote: o.owner_note, items: JSON.parse(o.items || '[]'), total: Number(o.total_cents) / 100, currency: o.currency,
+  createdAt: Number(o.created_at), updatedAt: Number(o.updated_at),
+});
+
+// Settings for the order form. A first visit gets a starting menu from the products already in the brief.
+api.get('/sites/:id/shop', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const b = parseBrief(s);
+  const ordering = b.ordering || cleanOrdering({
+    heading: 'Christmas orders are open',
+    items: (b.products || []).map((p) => ({ name: p.name, price: p.price, desc: p.desc })),
+  });
+  res.json({ ordering, statuses: ORDER_STATUSES, orderPath: `${siteUrl(s.slug)}/order`, whatsapp: b.whatsapp || b.phone || '' });
+});
+
+api.put('/sites/:id/shop', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const ordering = cleanOrdering(req.body?.ordering);
+  if (ordering.enabled && !ordering.items.some((i) => !i.soldOut)) return res.status(400).json({ error: 'Add at least one item that is not sold out before you open ordering.' });
+  const brief = cleanBrief({ ...parseBrief(s), ordering });
+  let html = s.draft_html;
+  try {
+    if (html) html = setOrderSection(html, brief);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  await q.run('UPDATE sites SET brief = ?, updated_at = ? WHERE id = ?', JSON.stringify(brief), now(), s.id);
+  if (html && html !== s.draft_html) await saveDraft(s.id, html, ordering.enabled ? 'Order form updated' : 'Order form taken off the site', 'design');
+  res.json({ site: siteJson(await q.get('SELECT * FROM sites WHERE id = ?', s.id)), ordering });
+});
+
+// The owner's assistant link: questions (written by the builder, or worked out from what is missing) and answers.
+const intakeJson = (s, row) => {
+  const questions = JSON.parse(row.questions || '[]');
+  const answers = JSON.parse(row.answers || '{}');
+  const url = `${config.appUrl}/q/${s.id}/${shareToken(`intake:${s.id}`, INTAKE_TTL_MS)}`;
+  return { url, local: isLocalUrl(config.appUrl), intro: row.intro || '', answeredAt: row.answered_at || null, items: questions.map((q2) => ({ ...q2, answer: answers[q2.id] || '' })) };
+};
+api.get('/sites/:id/intake', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const row = await q.get('SELECT * FROM intakes WHERE site_id = ?', s.id);
+  res.json({ intake: row ? intakeJson(s, row) : null, suggested: defaultQuestions(parseBrief(s)) });
+});
+api.post('/sites/:id/intake', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const questions = req.body?.questions ? cleanQuestions(req.body.questions) : defaultQuestions(parseBrief(s));
+  if (!questions.length) return res.status(400).json({ error: 'There is nothing left to ask. Add your own questions to send a link.' });
+  const intro = String(req.body?.intro || '').trim().slice(0, 600);
+  const old = await q.get('SELECT answers FROM intakes WHERE site_id = ?', s.id);
+  const t = now();
+  if (old) await q.run('UPDATE intakes SET intro = ?, questions = ?, updated_at = ? WHERE site_id = ?', intro, JSON.stringify(questions), t, s.id);
+  else await q.run('INSERT INTO intakes (site_id, intro, questions, answers, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', s.id, intro, JSON.stringify(questions), '{}', t, t);
+  res.json({ intake: intakeJson(s, await q.get('SELECT * FROM intakes WHERE site_id = ?', s.id)) });
+});
+
+api.get('/sites/:id/orders', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const rows = (await q.all('SELECT * FROM orders WHERE site_id = ? ORDER BY created_at DESC LIMIT 500', s.id)).map(orderJson);
+  const open = rows.filter((o) => o.status !== 'cancelled');
+  const make = {}; // what to bake: items still to be handed over
+  for (const o of open.filter((x) => x.status !== 'completed')) for (const l of o.items) make[l.name] = (make[l.name] || 0) + l.qty;
+  res.json({
+    orders: rows,
+    summary: {
+      counts: Object.fromEntries(ORDER_STATUSES.map(([k]) => [k, rows.filter((o) => o.status === k).length])),
+      unpaid: open.filter((o) => ['new', 'awaiting_payment'].includes(o.status)).reduce((t, o) => t + o.total, 0),
+      paid: open.filter((o) => ['paid', 'ready', 'completed'].includes(o.status)).reduce((t, o) => t + o.total, 0),
+      toMake: Object.entries(make).map(([name, qty]) => ({ name, qty })).sort((a, b) => b.qty - a.qty),
+    },
+    currency: parseBrief(s).ordering?.currency || 'J$',
+    statuses: ORDER_STATUSES,
+  });
+});
+
+api.patch('/sites/:id/orders/:orderId', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const o = await q.get('SELECT * FROM orders WHERE id = ? AND site_id = ?', req.params.orderId, s.id);
+  if (!o) return res.status(404).json({ error: 'Order not found.' });
+  const status = req.body?.status != null ? String(req.body.status) : o.status;
+  if (!validStatus(status)) return res.status(400).json({ error: 'Unknown status.' });
+  const note = req.body?.ownerNote != null ? String(req.body.ownerNote).slice(0, 500) : o.owner_note;
+  await q.run('UPDATE orders SET status = ?, owner_note = ?, updated_at = ? WHERE id = ?', status, note, now(), o.id);
+  res.json({ order: orderJson(await q.get('SELECT * FROM orders WHERE id = ?', o.id)) });
+});
+
+api.get('/sites/:id/orders.csv', async (req, res) => {
+  const s = await ownSite(req, res);
+  if (!s) return;
+  const rows = (await q.all('SELECT * FROM orders WHERE site_id = ? ORDER BY created_at', s.id)).map(orderJson);
+  const cell = (v) => { const t = String(v ?? ''); return /^[=+\-@]/.test(t) ? `"'${t.replace(/"/g, '""')}"` : `"${t.replace(/"/g, '""')}"`; };
+  const lines = [['Reference', 'Date', 'Status', 'Name', 'Phone', 'Email', 'Pickup/Delivery', 'Address', 'Wanted', 'Items', 'Total', 'Notes', 'My note']]
+    .concat(rows.map((o) => [o.ref, new Date(o.createdAt).toISOString().slice(0, 16).replace('T', ' '), ORDER_STATUSES.find(([k]) => k === o.status)?.[1], o.name, o.phone, o.email, o.fulfilment, o.address, o.wanted,
+      o.items.map((l) => `${l.qty} x ${l.name}`).join('; '), o.total, o.notes, o.ownerNote]));
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${s.slug}-orders.csv"`, 'Cache-Control': 'no-store' });
+  res.send('﻿' + lines.map((r) => r.map(cell).join(',')).join('\r\n'));
 });
 
 api.post('/sites/:id/restore/:versionId', async (req, res) => {

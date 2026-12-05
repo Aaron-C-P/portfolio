@@ -170,6 +170,40 @@ CREATE TABLE IF NOT EXISTS ai_failures (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_failures_time ON ai_failures(created_at);
 
+-- Orders customers place on a client's website. Amounts are in cents of the shop's currency.
+CREATE TABLE IF NOT EXISTS orders (
+  id          TEXT PRIMARY KEY,
+  site_id     TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  ref         TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'new',
+  name        TEXT NOT NULL,
+  phone       TEXT NOT NULL,
+  email       TEXT,
+  fulfilment  TEXT,
+  address     TEXT,
+  wanted      TEXT,
+  notes       TEXT,
+  items       TEXT NOT NULL,
+  total_cents BIGINT NOT NULL DEFAULT 0,
+  currency    TEXT,
+  fingerprint TEXT,
+  owner_note  TEXT,
+  created_at  BIGINT NOT NULL,
+  updated_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_orders_site ON orders(site_id, created_at);
+
+-- The owner's assistant link: questions for the site owner and their answers (one set per site).
+CREATE TABLE IF NOT EXISTS intakes (
+  site_id     TEXT PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+  intro       TEXT,
+  questions   TEXT NOT NULL,
+  answers     TEXT,
+  answered_at BIGINT,
+  created_at  BIGINT NOT NULL,
+  updated_at  BIGINT NOT NULL
+);
+
 -- What the admin did to whom (suspensions and reinstatements).
 CREATE TABLE IF NOT EXISTS admin_actions (
   id          BIGSERIAL PRIMARY KEY,

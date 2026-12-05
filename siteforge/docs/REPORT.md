@@ -66,6 +66,27 @@
   - It uses one AI change.
 - **Tests:** `test/design.test.js` (5) covers all three features.
 
+## 3c. Online ordering (built for the first client, a dessert studio)
+- **Order form on the site** (`src/shop.js`): menu with prices or "price on request", quantities, pickup or delivery,
+  wanted date and notes. It is a plain HTML form with no scripts, so it works on a subdomain, `/s/<slug>/`, a custom
+  domain and in a downloaded ZIP (that copy posts to `/o/<site id>`).
+- **Prices come from the server**, never from the form. A resent order (a refresh) is stored once, and a hidden field
+  stops bots. Orders are limited to 10 per 15 minutes per visitor, and they are refused while the site is unpublished,
+  the owner is suspended, or the plan has lapsed.
+- **Thank-you page:** order number, items, total, and how to pay by bank transfer. The bank details are typed in by the
+  owner and only shown after an order. It also has a WhatsApp button to send proof of payment, or to confirm the total
+  when items have no set price.
+- **Orders tab** in the dashboard:
+  - counts, unpaid and paid totals
+  - a "Still to make" list
+  - order cards with status (New, Waiting for payment, Paid, Ready, Completed, Cancelled), WhatsApp and Call
+  - CSV download
+  - order form settings: items, prices, sold out, deadline, fulfilment and payment details
+- `scripts/setup-client-site.mjs` builds a client's site from a JSON file and a photo folder through the public API, so
+  the same setup can be run on the local demo or the live server.
+- **Tests:** `test/orders.test.js` (4). Covers the form, pricing, spam, dedupe, the full HTTP flow, other owners being
+  blocked, and closing orders.
+
 ## 4. Still incomplete
 - Pages: each site is still a single page. Entysin builds several.
 - Translation was tested with a stand-in for the AI (`test/design.test.js`), not against a live model, because no AI key is set locally.

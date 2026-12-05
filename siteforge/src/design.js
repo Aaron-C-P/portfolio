@@ -6,6 +6,7 @@
 // in <!--s:id--> … <!--/s:id--> markers. A hidden section is kept inside <template data-sf-hidden="id">, so it is not
 // shown but nothing is lost, and showing it again puts it back exactly as it was.
 import { VIBES, placeholderSvg } from './templates.js';
+import { orderingOn, orderSection, ORDER_CSS } from './shop.js';
 
 export const DIRECTIONS = {
   modern: { label: 'Modern', hint: 'Clean and confident' },
@@ -114,6 +115,32 @@ function arrangeSections(html, order, hidden) {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// The order form: put it in, refresh it, or take it out, leaving the rest of the page exactly as it is.
+// ---------------------------------------------------------------------------------------------------
+export function setOrderSection(html, brief) {
+  let out = String(html);
+  if (!ROOT_RE.test(out)) throw new Error('This page was not made with the Webber designer, so the order form cannot be added. Use "Redesign" first.');
+  const on = orderingOn(brief);
+  const existing = out.match(/(?:<template data-sf-hidden="order">\s*)?<!--s:order-->[\s\S]*?<!--\/s:order-->(?:\s*<\/template>)?/);
+  if (!on) {
+    if (existing) out = out.replace(existing[0], '');
+    return out.replace(/<a href="#order"(?: hidden)?>[^<]*<\/a>/, '');
+  }
+  const block = `<!--s:order-->\n${orderSection(brief)}\n<!--/s:order-->`;
+  if (existing) {
+    const hidden = /^<template/.test(existing[0]);
+    out = out.replace(existing[0], () => (hidden ? `<template data-sf-hidden="order">\n${block}\n</template>` : block));
+  } else {
+    // New: straight after the highlights bar (or the hero), where customers see it first.
+    const after = out.match(/<!--\/s:trust-->/) || out.match(/<\/section>/);
+    out = after ? out.slice(0, after.index + after[0].length) + `\n\n${block}` + out.slice(after.index + after[0].length) : out.replace('</main>', `${block}\n</main>`);
+    out = out.replace(/(<nav class="links"[^>]*>)/, '$1<a href="#order">Order</a>');
+  }
+  if (!out.includes('.oform{')) out = out.replace('</head>', `<style data-sf-c="order">${ORDER_CSS}</style>\n</head>`);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Translation: the words on the page (text, alt text, title and description), never the code.
 // ---------------------------------------------------------------------------------------------------
 const decode = (s) => s.replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);|&#(\d+);/g, (m, n, d) => (d ? String.fromCodePoint(+d) : { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", nbsp: '\u00a0' }[n]));
@@ -176,10 +203,11 @@ export function applyTranslation(html, map, language) {
 // Export: the site as plain files that work on any static host.
 // ---------------------------------------------------------------------------------------------------
 /** Turn a draft into { 'index.html': …, 'assets/…': … }. `assets` maps 'assets/x.jpg' to its bytes. */
-export function exportFiles(html, assets, siteName = 'website') {
+export function exportFiles(html, assets, siteName = 'website', orderUrl = '') {
   const files = {};
   const ph = new Map();
   let out = String(html)
+    .replace(/<form class="oform" method="post" action="order">/g, orderUrl ? `<form class="oform" method="post" action="${orderUrl}">` : '$&') // orders still come to Webber
     .replace(/(?:https?:\/\/[^"'\s)]*)?\/(?:preview|s|p\/[^/]+)\/[^/"'\s)]+\/assets\//g, 'assets/')
     .replace(/\/_ph\/(\d{2,4}x\d{2,4})\/([^"'?\s)]+)(?:\?c=([0-9a-fA-F]{3,8}))?/g, (m, size, label, c) => {
       if (!ph.has(m)) {

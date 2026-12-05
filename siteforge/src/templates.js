@@ -1,13 +1,9 @@
 // Built-in website template. Used when no AI key is configured (free demo mode) and as a
 // reliable fallback. Produces a complete, mobile-first one-page site from the client's brief.
 
-export const esc = (s) =>
-  String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+import { esc, waDigits } from './html.js';
+
+export { esc, waDigits };
 
 const COLOR_NAMES = {
   red: '#dc2626', orange: '#ea580c', yellow: '#ca8a04', gold: '#b8860b', green: '#15803d',
@@ -83,13 +79,6 @@ export function pickColor(input, fallback) {
   if (/^#?[0-9a-f]{6}$/.test(s)) return s.startsWith('#') ? s : `#${s}`;
   for (const [name, hex] of Object.entries(COLOR_NAMES)) if (s.includes(name)) return hex;
   return fallback;
-}
-
-export function waDigits(n) {
-  let d = String(n || '').replace(/\D/g, '');
-  if (d.length === 7) d = '1876' + d; // local Jamaican number
-  if (d.length === 10 && d.startsWith('876')) d = '1' + d;
-  return d;
 }
 
 // The page itself is drawn by the component library (library.js); this stays the entry point everything else imports.

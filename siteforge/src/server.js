@@ -5,10 +5,13 @@
 import './asyncExpress.js';
 import express from 'express';
 import path from 'node:path';
-import { config, ROOT, RESERVED_SLUGS } from './config.js';
+import { config, ROOT, RESERVED_SLUGS, siteUrl } from './config.js';
+import { formBody, takeOrder } from './orders.js';
 import { q } from './db.js';
-import { loadUser, sameOriginOnly } from './auth.js';
-import { api } from './sites.js';
+import { loadUser, sameOriginOnly, tooManyAttempts } from './auth.js';
+import { intakePage, intakeDonePage, applyAnswers } from './intake.js';
+import { setOrderSection } from './design.js';
+import { api, saveDraft } from './sites.js';
 import { admin } from './admin.js';
 import { billing } from './billing.js';
 import { serveSite, placeholder, renderPage } from './serve.js';
@@ -42,15 +45,17 @@ app.use(async (req, res, next) => {
   try {
     if (!host || host === root) return next();
     if (host === `www.${root}`) return res.redirect(301, config.appUrl + req.originalUrl);
+    let site;
     if (host.endsWith(`.${root}`)) {
       const sub = host.slice(0, -(root.length + 1));
       if (sub.includes('.') || RESERVED_SLUGS.has(sub)) return next();
-      const site = await q.get('SELECT * FROM sites WHERE slug = ?', sub);
-      return await serveSite(site, req.path, res);
+      site = await q.get('SELECT * FROM sites WHERE slug = ?', sub);
+    } else {
+      site = await q.get('SELECT * FROM sites WHERE custom_domain = ?', host.replace(/^www\./, ''));
+      if (!site) return next();
     }
-    const site = await q.get('SELECT * FROM sites WHERE custom_domain = ?', host.replace(/^www\./, ''));
-    if (site) return await serveSite(site, req.path, res);
-    next();
+    if (req.method === 'POST' && req.path === '/order') return formBody(req, res, () => takeOrder(site, req, res, '/').catch(next));
+    return await serveSite(site, req.path, res);
   } catch (e) {
     next(e);
   }
@@ -62,6 +67,67 @@ app.use('/api', sameOriginOnly, express.json({ limit: '2mb' }));
 app.use(billing);
 app.use('/api/admin', admin);
 app.use('/api', api);
+
+// Orders from a client's website: by path, and from an exported copy hosted elsewhere.
+app.post('/s/:slug/order', formBody, async (req, res, next) => {
+  try {
+    const site = await q.get('SELECT * FROM sites WHERE slug = ?', String(req.params.slug).toLowerCase());
+    await takeOrder(site, req, res, `/s/${encodeURIComponent(req.params.slug)}/`);
+  } catch (e) { next(e); }
+});
+app.post('/o/:id', formBody, async (req, res, next) => {
+  try {
+    const site = await q.get('SELECT * FROM sites WHERE id = ?', req.params.id);
+    const back = String(req.get('referer') || '').match(/^https?:\/\/[^\s"<>]+$/)?.[0] || (site ? siteUrl(site.slug) : '/');
+    await takeOrder(site, req, res, back);
+  } catch (e) { next(e); }
+});
+
+// The owner's assistant: a private, signed link where the site owner answers questions and the answers fill in the site.
+async function intakeFor(req) {
+  const site = await q.get('SELECT * FROM sites WHERE id = ?', req.params.id);
+  if (!site || !verifyShare(`intake:${site.id}`, req.params.token)) return null;
+  const owner = await q.get('SELECT suspended_at FROM users WHERE id = ?', site.user_id);
+  if (owner?.suspended_at) return null;
+  const row = await q.get('SELECT * FROM intakes WHERE site_id = ?', site.id);
+  return row ? { site, row, questions: JSON.parse(row.questions || '[]'), answers: JSON.parse(row.answers || '{}') } : null;
+}
+const brandOf = (site) => (site.draft_html || '').match(/--brand:\s*(#[0-9a-f]{6})/i)?.[1] || '';
+const intakeHeaders = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' };
+const gone = '<!DOCTYPE html><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:2rem"><h1>This link has expired</h1><p>Ask your web designer for a new one.</p>';
+app.get('/q/:id/:token', async (req, res, next) => {
+  try {
+    const it = await intakeFor(req);
+    res.set(intakeHeaders);
+    if (!it) return res.status(404).type('html').send(gone);
+    res.type('html').send(intakePage({ siteName: it.site.name, brand: brandOf(it.site), intro: it.row.intro, questions: it.questions, answers: it.answers, action: req.path }));
+  } catch (e) { next(e); }
+});
+app.post('/q/:id/:token', formBody, async (req, res, next) => {
+  try {
+    const it = await intakeFor(req);
+    res.set(intakeHeaders);
+    if (!it) return res.status(404).type('html').send(gone);
+    // Each answer saves as it is given, so allow more posts than the order form does.
+    if (tooManyAttempts(`intake:${it.site.id}:${req.ip}`, 120)) return res.status(429).type('html').send('<p style="font-family:sans-serif;padding:2rem">Too many tries. Please wait a few minutes.</p>');
+    // A skipped question keeps its earlier answer; a new answer replaces it.
+    const answers = { ...it.answers };
+    for (const q2 of it.questions) {
+      const v = String(req.body?.[`a_${q2.id}`] ?? '').trim().slice(0, 1500);
+      if (v) answers[q2.id] = v;
+    }
+    const count = it.questions.filter((q2) => answers[q2.id]).length;
+    const { brief, changed } = applyAnswers(JSON.parse(it.site.brief || '{}'), it.questions, answers);
+    const t = Date.now();
+    await q.run('UPDATE intakes SET answers = ?, answered_at = ?, updated_at = ? WHERE site_id = ?', JSON.stringify(answers), t, t, it.site.id);
+    await q.run('UPDATE sites SET brief = ?, updated_at = ? WHERE id = ?', JSON.stringify(brief), t, it.site.id);
+    if (it.site.draft_html && brief.ordering) {
+      const html = setOrderSection(it.site.draft_html, brief);
+      if (html !== it.site.draft_html) await saveDraft(it.site.id, html, 'Owner answered the assistant', 'design');
+    }
+    res.type('html').send(intakeDonePage({ siteName: it.site.name, brand: brandOf(it.site), changed, count, action: req.path }));
+  } catch (e) { next(e); }
+});
 
 // Same sites by path, e.g. yourdomain.com/s/bobs-barber/ (handy before wildcard DNS is set up)
 app.get(['/s/:slug', '/s/:slug/*'], async (req, res, next) => {

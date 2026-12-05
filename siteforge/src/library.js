@@ -10,6 +10,8 @@
 //    Pictures the owner has not uploaded are clearly marked placeholders.
 //  - Every layout is mobile-first and tables turn into stacked cards on phones.
 import { esc, pickVibe, pickColor, waDigits, PRESETS, DEFAULT_PRESET, VIBES } from './templates.js';
+import { orderingOn, orderSection, ORDER_CSS } from './shop.js';
+import { iconFor } from './icons.js';
 
 // ---------------------------------------------------------------------------------------------------
 // Industry profiles: the design agent picks one from the brief, which decides hero style, section order and wording.
@@ -53,9 +55,10 @@ export function designSpec(brief) {
   };
   const images = (b.images || []).length;
   const sections = profile.order.filter((s) => has[s]);
+  if (orderingOn(b)) sections.splice(sections.indexOf('trust') + 1 || 1, 0, 'order'); // ordering open: the form sits near the top
   let hero = profile.hero;
   if (hero === 'slideshow' && images === 1) hero = 'split'; // one photo is a portrait, not a slideshow
-  return { profile: profile.key, label: profile.label, hero, sections, vibe: pickVibe(b.vibe), slides: hero === 'slideshow' ? Math.min(4, Math.max(images, 3)) : 0, cta: b.cta || profile.cta };
+  return { profile: profile.key, label: profile.label, hero, sections, vibe: pickVibe(b.vibe), slides: hero === 'slideshow' ? Math.min(4, Math.max(images, 3)) : 0, cta: b.cta || (orderingOn(b) ? 'Order now' : profile.cta) };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -154,7 +157,7 @@ const COMPONENT_CSS = {
   services: `
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1.25rem}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:1.75rem;position:relative}
-.card b{display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:50%;background:color-mix(in srgb,var(--brand) 14%,#fff);color:var(--brand);font-family:var(--head);margin-bottom:1rem}
+.card b{display:grid;place-items:center;width:3.2rem;height:3.2rem;border-radius:1rem;background:color-mix(in srgb,var(--brand) 14%,#fff);color:var(--brand);font-family:var(--head);margin-bottom:1.1rem;transition:transform .3s}.card b svg{width:1.6rem;height:1.6rem}.card:hover b{transform:rotate(-6deg) scale(1.06)}
 .card h3{font-size:1.3rem;margin-bottom:.4rem}.card p{color:var(--muted)}`,
   products: `
 .pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:1.25rem}
@@ -196,6 +199,7 @@ blockquote cite{display:block;margin-top:.8rem;font-style:normal;font-weight:700
 .cform{display:grid;gap:.8rem;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:1.5rem}
 .cform label{display:grid;gap:.3rem;font-weight:600;font-size:.9rem}.cform input,.cform textarea{font:inherit;padding:.75rem .9rem;border:1px solid var(--line);border-radius:calc(var(--radius) * .6);background:var(--bg);min-height:44px;width:100%}
 .cform input:focus,.cform textarea:focus{outline:3px solid color-mix(in srgb,var(--brand) 40%,transparent);border-color:var(--brand)}.cform small{color:var(--muted)}`,
+  order: ORDER_CSS,
 };
 
 const RESPONSIVE_CSS = `
@@ -266,7 +270,7 @@ const COMPONENTS = {
     const items = ctx.services;
     return section('services', `<section id="services"><div class="wrap">
     <div class="head rv"><h2>${esc(ctx.profile.services[0])}</h2><p>${esc(ctx.profile.services[1])}</p></div>
-    <div class="cards">${items.map(([t, d], i) => `<article class="card hov rv" style="animation-delay:${i * 60}ms"><b>${i + 1}</b><h3>${esc(t)}</h3><p>${esc(d)}</p></article>`).join('\n')}</div>
+    <div class="cards">${items.map(([t, d], i) => `<article class="card hov rv" style="animation-delay:${i * 60}ms"><b>${iconFor(t, i)}</b><h3>${esc(t)}</h3><p>${esc(d)}</p></article>`).join('\n')}</div>
   </div></section>`);
   },
   products(ctx) {
@@ -321,6 +325,9 @@ const COMPONENTS = {
     return section('contact', `<section id="contact"><div class="wrap"><div class="head rv"><h2>Get in touch</h2><p>The quickest way to reach us is below.</p></div>
     <div class="contact-box"><ul class="rv">${ctx.contactRows}</ul>${form}</div></div></section>`);
   },
+  order(ctx) {
+    return section('order', orderSection(ctx.b));
+  },
   footer(ctx) {
     const { b } = ctx;
     const social = [['Instagram', b.instagram && `https://instagram.com/${String(b.instagram).replace(/^@/, '')}`], ['Facebook', b.facebook], ['TikTok', b.tiktok], ['LinkedIn', b.linkedin], ['Website', b.website]]
@@ -329,7 +336,7 @@ const COMPONENTS = {
   },
 };
 
-const NAV_LABELS = { services: 'Services', products: 'Menu & products', pricing: 'Prices', gallery: 'Gallery', about: 'About', testimonials: 'Reviews', faq: 'FAQ', contact: 'Contact' };
+const NAV_LABELS = { order: 'Order', services: 'Services', products: 'Menu & products', pricing: 'Prices', gallery: 'Gallery', about: 'About', testimonials: 'Reviews', faq: 'FAQ', contact: 'Contact' };
 const HERO_CSS = { slideshow: 'heroSlideshow', split: 'heroSplit', centered: 'heroCentered', dark: 'heroDark' };
 
 function structuredData(ctx) {
@@ -357,7 +364,7 @@ export function renderSite(brief, copy = null, spec = designSpec(brief)) {
   const ownerServices = (b.services || []).map((s) => [s.title, s.desc || '']);
   const services = (ownerServices.length ? ownerServices : copy?.services?.length ? copy.services : base.services).slice(0, 6);
   const ctaLabel = esc(spec.cta);
-  const ctaHref = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(`Hi ${name}, I found you online.`)}` : tel ? `tel:${esc(tel)}` : b.email ? `mailto:${esc(b.email)}` : '#contact';
+  const ctaHref = spec.sections.includes('order') ? '#order' : wa ? `https://wa.me/${wa}?text=${encodeURIComponent(`Hi ${name}, I found you online.`)}` : tel ? `tel:${esc(tel)}` : b.email ? `mailto:${esc(b.email)}` : '#contact';
   const ctaFn = (cls) => `<a class="${cls}" href="${ctaHref}">${ctaLabel}</a>`;
   const second = wa && tel ? `<a class="btn btn-ghost" href="tel:${esc(tel)}">Call ${esc(b.phone)}</a>` : `<a class="btn btn-ghost" href="#services">${spec.sections.includes('products') ? 'See the menu' : 'See what we offer'}</a>`;
   const contactRows = [

@@ -129,6 +129,24 @@ built-in wording, so a failure there means "worse words", not "no website".
 - Example sites, built with the same library and clearly fictional businesses, are at `/examples/<key>`
   (restaurant, salon, trades, consulting, fashion, tech).
 
+## 11. Online orders
+
+In the builder, **🛒 Orders → Order form settings**:
+1. Tick "Take orders on my website" and add the items, with prices, or leave the price empty for "price on request".
+2. Add the bank details for the payment page.
+3. Save, then Publish.
+
+Orders are stored in the `orders` table and listed in the same tab. The form only takes orders while:
+- the site is published
+- the owner is not suspended
+- the plan is active
+
+To set up a client's site in one go, from a JSON brief and a folder of photos:
+
+```
+WEBBER_URL=https://your-webber WEBBER_EMAIL=client@example.com WEBBER_PASSWORD=... node scripts/setup-client-site.mjs client.json photos/
+```
+
 ## Supabase (permanent database and files)
 
 1. Create a Supabase project. In **Project Settings > Database** copy the **Transaction pooler** connection string (port 6543) into the host's `DATABASE_URL`.

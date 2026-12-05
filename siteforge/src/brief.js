@@ -1,6 +1,8 @@
 // The business brief: one place that knows what we collect about a business, cleans it, and spots what is still missing.
 // The same shape comes from the manual form, from the uploaded business document, and from the AI follow-up questions.
 
+import { cleanOrdering } from './shop.js';
+
 const text = (v, n) => String(v ?? '').trim().slice(0, n);
 const list = (v, max, fn) => (Array.isArray(v) ? v : []).map(fn).filter(Boolean).slice(0, max);
 const assetUrl = (v) => {
@@ -24,6 +26,7 @@ export function cleanBrief(b = {}) {
     pricing: list(b.pricing, 8, (s) => s?.name && { name: text(s.name, 80), price: text(s.price, 40), desc: text(s.desc, 240) }),
     faqs: list(b.faqs, 8, (s) => s?.q && s?.a && { q: text(s.q, 160), a: text(s.a, 500) }),
     testimonials: list(b.testimonials, 6, (s) => s?.quote && { quote: text(s.quote, 300), by: text(s.by, 80) }),
+    ...(b.ordering ? { ordering: cleanOrdering(b.ordering) } : {}),
   };
 }
 

@@ -167,7 +167,7 @@ export async function createUser({ email, password, name }) {
 
 // Very small in-memory brute-force guard for login.
 const attempts = new Map();
-export function tooManyAttempts(key) {
+export function tooManyAttempts(key, limit = 10) {
   const t = now();
   const rec = attempts.get(key) || { n: 0, at: t };
   if (t - rec.at > 15 * 60e3) {
@@ -176,5 +176,5 @@ export function tooManyAttempts(key) {
   }
   rec.n += 1;
   attempts.set(key, rec);
-  return rec.n > 10;
+  return rec.n > limit;
 }

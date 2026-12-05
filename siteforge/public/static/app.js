@@ -692,7 +692,7 @@ async function viewBuilder(id) {
     </div>
     <div class="bmain">
       <aside class="side">
-        <div class="tabs"><button data-tab="design">🎨 Design</button><button data-tab="ai">✨ AI</button><button data-tab="checks">Checks</button><button data-tab="history">History</button><button data-tab="settings">Settings</button></div>
+        <div class="tabs"><button data-tab="design">🎨 Design</button><button data-tab="orders">🛒 Orders</button><button data-tab="ai">✨ AI</button><button data-tab="checks">Checks</button><button data-tab="history">History</button><button data-tab="settings">Settings</button></div>
         <div class="content" data-panel></div>
       </aside>
       <section class="stage">
@@ -702,7 +702,7 @@ async function viewBuilder(id) {
       </section>
     </div>
     <nav class="mtabs">
-      <button data-m="preview" class="on"><b>◱</b>Preview</button><button data-m="design"><b>🎨</b>Design</button><button data-m="ai"><b>✨</b>AI</button>
+      <button data-m="preview" class="on"><b>◱</b>Preview</button><button data-m="design"><b>🎨</b>Design</button><button data-m="orders"><b>🛒</b>Orders</button><button data-m="ai"><b>✨</b>AI</button>
       <button data-m="history"><b>↺</b>History</button><button data-m="settings"><b>⚙</b>Settings</button>
     </nav>
     <input type="file" accept="image/*" data-file hidden>
@@ -926,7 +926,114 @@ async function viewBuilder(id) {
     if (tab === 'history') return renderHistory();
     if (tab === 'settings') return renderSettings();
     if (tab === 'design') return renderDesign();
+    if (tab === 'orders') return renderOrders();
     return renderAI();
+  }
+
+  // ----- online orders -----
+  const waNumber = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.length === 7) d = '1876' + d; else if (d.length === 10 && d.startsWith('876')) d = '1' + d; return d; };
+  const fmt = (cur, n) => `${cur}${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  async function renderOrders(filter = 'open') {
+    panel.innerHTML = '<p class="muted small">Loading orders…</p>';
+    let shop, data;
+    try {
+      [shop, data] = await Promise.all([api(`/sites/${site.id}/shop`), api(`/sites/${site.id}/orders`)]);
+    } catch (e) {
+      panel.innerHTML = `<p class="error-text">${esc(e.message)}</p>`;
+      return;
+    }
+    if (tab !== 'orders') return;
+    const o = shop.ordering;
+    const cur = data.currency;
+    const label = Object.fromEntries(data.statuses);
+    const shown = data.orders.filter((x) => filter === 'all' || (filter === 'open' ? !['completed', 'cancelled'].includes(x.status) : x.status === filter));
+    const sm = data.summary;
+    const orderCard = (x) => {
+      const msg = `Hi ${x.name.split(' ')[0]}, this is ${site.name} about your order ${x.ref}.`;
+      return `<article class="ocard st-${x.status}" data-oid="${x.id}">
+        <header><b>${esc(x.ref)}</b><span>${esc(x.name)}</span><span class="small muted">${timeAgo(x.createdAt)}</span></header>
+        <ul>${x.items.map((l) => `<li>${l.qty} × ${esc(l.name)}</li>`).join('')}</ul>
+        <p><b>${x.items.some((l) => !l.price) ? (x.total ? `${esc(fmt(x.currency || cur, x.total))} + price to confirm` : 'Price to confirm') : esc(fmt(x.currency || cur, x.total))}</b> ·${x.fulfilment === 'delivery' ? `Delivery: ${esc(x.address || '')}` : 'Pickup'}${x.wanted ? ` · Wanted: ${esc(x.wanted)}` : ''}</p>
+        ${x.notes ? `<p class="small">“${esc(x.notes)}”</p>` : ''}
+        <div class="row"><select class="input" data-status aria-label="Status of ${esc(x.ref)}">${data.statuses.map(([k, v]) => `<option value="${k}" ${k === x.status ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+          <a class="btn btn-line btn-sm" href="https://wa.me/${waNumber(x.phone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a>
+          <a class="btn btn-ghost btn-sm" href="tel:${esc(x.phone.replace(/[^\d+]/g, ''))}">Call</a></div>
+      </article>`;
+    };
+    const itemRow = (it = {}) => `<div class="irow" data-item="${esc(it.id || '')}">
+      <input class="input" data-f="name" placeholder="Item, e.g. Strawberry cheesecake loaf" value="${esc(it.name || '')}" maxlength="80" aria-label="Item name">
+      <input class="input" data-f="price" placeholder="Price" value="${it.price || ''}" inputmode="decimal" aria-label="Price">
+      <input class="input" data-f="desc" placeholder="Short description (size, flavours)" value="${esc(it.desc || '')}" maxlength="200" aria-label="Description">
+      <label class="small"><input type="checkbox" data-f="soldOut" ${it.soldOut ? 'checked' : ''}> Sold out</label>
+      <button type="button" class="btn btn-ghost btn-sm" data-rm aria-label="Remove item">✕</button></div>`;
+    const p = o.payment || {};
+    panel.innerHTML = `
+      <div class="stack">
+        <div class="ostats"><div><b>${sm.counts.new || 0}</b><span>New</span></div><div><b>${sm.counts.awaiting_payment || 0}</b><span>Waiting for payment</span></div>
+          <div><b>${esc(fmt(cur, sm.unpaid))}</b><span>Not paid yet</span></div><div><b>${esc(fmt(cur, sm.paid))}</b><span>Paid</span></div></div>
+        ${sm.toMake.length ? `<div class="tomake"><b>Still to make</b> ${sm.toMake.map((m) => `<span>${m.qty} × ${esc(m.name)}</span>`).join('')}</div>` : ''}
+        <div class="row"><select class="input" data-filter aria-label="Show orders">
+          ${[['open', 'Open orders'], ['all', 'All orders'], ...data.statuses].map(([k, v]) => `<option value="${k}" ${k === filter ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+          ${data.orders.length ? `<a class="btn btn-line btn-sm" href="/api/sites/${site.id}/orders.csv" download>⬇ Spreadsheet</a>` : ''}</div>
+        <div class="olist">${shown.map(orderCard).join('') || `<p class="small muted">${data.orders.length ? 'No orders here.' : o.enabled ? 'No orders yet. Share your website link to get the first one.' : 'Switch on online ordering below to start taking orders on your website.'}</p>`}</div>
+      </div>
+      <details class="more" ${o.enabled ? '' : 'open'}><summary>Order form settings</summary>
+        <form class="stack" data-shop>
+          <label class="check"><input type="checkbox" name="enabled" ${o.enabled ? 'checked' : ''}> <b>Take orders on my website</b></label>
+          <label class="field">Heading<input class="input" name="heading" value="${esc(o.heading)}" maxlength="80"></label>
+          <label class="field">Short introduction<textarea class="input" name="intro" maxlength="400" placeholder="e.g. Order your Christmas desserts early. Freshly made to order.">${esc(o.intro)}</textarea></label>
+          <label class="field">Deadline or badge <input class="input" name="deadline" value="${esc(o.deadline)}" maxlength="120" placeholder="e.g. Order by 20 December"></label>
+          <div class="section-title">Menu</div>
+          <div class="items" data-items>${(o.items.length ? o.items : [{}]).map(itemRow).join('')}</div>
+          <button type="button" class="btn btn-line btn-sm" data-add>+ Add item</button>
+          <div class="row2"><label class="field">Currency<input class="input" name="currency" value="${esc(o.currency)}" maxlength="6"></label>
+            <label class="field">Most of one item per order<input class="input" name="maxPerItem" value="${o.maxPerItem}" inputmode="numeric"></label></div>
+          <label class="field">Pickup or delivery<select class="input" name="fulfilment">${[['pickup', 'Pickup only'], ['delivery', 'Delivery only'], ['both', 'Pickup or delivery']].map(([k, v]) => `<option value="${k}" ${k === o.fulfilment ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field">Pickup details<input class="input" name="pickupNote" value="${esc(o.pickupNote)}" maxlength="200" placeholder="e.g. Mandeville, Saturdays 10am–4pm"></label>
+          <label class="field">Delivery details<input class="input" name="deliveryNote" value="${esc(o.deliveryNote)}" maxlength="200" placeholder="e.g. Mandeville area, J$1,000"></label>
+          <div class="section-title">How customers pay</div>
+          <p class="small muted">Shown only after someone orders, with their order reference. Leave the account number empty to send payment details yourself on WhatsApp.</p>
+          <div class="row2"><label class="field">Bank<input class="input" name="bank" value="${esc(p.bank || '')}" maxlength="80"></label>
+            <label class="field">Account type<input class="input" name="accountType" value="${esc(p.accountType || '')}" maxlength="40" placeholder="e.g. Savings"></label></div>
+          <label class="field">Account name<input class="input" name="accountName" value="${esc(p.accountName || '')}" maxlength="80"></label>
+          <div class="row2"><label class="field">Account number<input class="input" name="accountNumber" value="${esc(p.accountNumber || '')}" maxlength="40" autocomplete="off"></label>
+            <label class="field">Branch<input class="input" name="branch" value="${esc(p.branch || '')}" maxlength="80"></label></div>
+          <label class="field">Payment note<input class="input" name="payNote" value="${esc(p.note || '')}" maxlength="300" placeholder="e.g. 50% deposit confirms your order. Cash on pickup also accepted."></label>
+          <button class="btn btn-dark">Save order form</button>
+          <p class="small muted">Saving updates your draft. Press <b>Publish changes</b> to put it on your live site. Customers' orders arrive here, and they're asked to send proof of payment to your WhatsApp${shop.whatsapp ? ` (${esc(shop.whatsapp)})` : ' (add a WhatsApp number in Settings → Business details)'}.</p>
+        </form>
+      </details>`;
+
+    $('[data-filter]', panel).onchange = (e) => renderOrders(e.target.value);
+    $$('[data-status]', panel).forEach((sel) => (sel.onchange = async () => {
+      const id = sel.closest('[data-oid]').dataset.oid;
+      try {
+        await api(`/sites/${site.id}/orders/${id}`, { method: 'PATCH', body: { status: sel.value } });
+        toast(`Marked as ${label[sel.value]}.`, false, 1800);
+        renderOrders(filter);
+      } catch (e) { fail(e); }
+    }));
+    const items = $('[data-items]', panel);
+    const bindRows = () => $$('[data-rm]', items).forEach((b) => (b.onclick = () => { b.closest('.irow').remove(); if (!items.children.length) { items.insertAdjacentHTML('beforeend', itemRow()); bindRows(); } }));
+    bindRows();
+    $('[data-add]', panel).onclick = () => { items.insertAdjacentHTML('beforeend', itemRow()); bindRows(); items.lastElementChild.querySelector('input').focus(); };
+    const f = $('[data-shop]', panel);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (editing) return toast('Save or cancel your text edits first.', true);
+      const ordering = {
+        enabled: f.enabled.checked, heading: f.heading.value, intro: f.intro.value, deadline: f.deadline.value, fulfilment: f.fulfilment.value,
+        pickupNote: f.pickupNote.value, deliveryNote: f.deliveryNote.value, currency: f.currency.value, maxPerItem: f.maxPerItem.value,
+        items: $$('.irow', items).map((r) => ({ id: r.dataset.item, name: $('[data-f=name]', r).value, price: $('[data-f=price]', r).value, desc: $('[data-f=desc]', r).value, soldOut: $('[data-f=soldOut]', r).checked })).filter((i) => i.name.trim()),
+        payment: { bank: f.bank.value, accountType: f.accountType.value, accountName: f.accountName.value, accountNumber: f.accountNumber.value, branch: f.branch.value, note: f.payNote.value },
+      };
+      try {
+        await api(`/sites/${site.id}/shop`, { method: 'PUT', body: { ordering } });
+        await refresh();
+        loadPreview();
+        toast(site.status === 'published' ? 'Saved. Press <b>Publish changes</b> to update your live site.' : 'Order form saved.');
+      } catch (err) { fail(err); }
+    };
   }
 
   // ----- design: instant changes, no AI -----
@@ -1122,6 +1229,56 @@ async function viewBuilder(id) {
     }));
   }
 
+  // The owner's assistant: a private link that chats through the questions; answers fill in the site.
+  async function renderIntake(box) {
+    let data;
+    try {
+      data = await api(`/sites/${site.id}/intake`);
+    } catch (err) {
+      box.innerHTML = `<div class="section-title">Questions for the owner</div><p class="small muted">${esc(err.message)}</p>`;
+      return;
+    }
+    const it = data.intake;
+    const create = async (questions) => {
+      try {
+        await api(`/sites/${site.id}/intake`, { method: 'POST', body: questions ? { questions } : {} });
+        toast('Assistant link ready.');
+        renderIntake(box);
+      } catch (err) {
+        fail(err);
+      }
+    };
+    if (!it) {
+      box.innerHTML = `<div class="section-title">Questions for the owner</div>
+        <p class="small muted">Send the business owner a private link. A friendly assistant asks ${data.suggested.length} question${data.suggested.length === 1 ? '' : 's'} one at a time on their phone (prices, delivery, about them), and the answers go straight into this site.</p>
+        <button class="btn btn-dark" data-make ${data.suggested.length ? '' : 'disabled'}>Create assistant link</button>`;
+      $('[data-make]', box).onclick = () => create();
+      return;
+    }
+    const done = it.items.filter((x) => x.answer).length;
+    const msg = `Hi! Here is your website assistant. It asks a few quick questions and your answers go straight into your website: ${it.url}`;
+    box.innerHTML = `<div class="section-title">Questions for the owner</div>
+      <p class="small muted">${done} of ${it.items.length} answered${it.answeredAt ? ` · last answer ${timeAgo(it.answeredAt)}` : ''}. The link works for 60 days.</p>
+      ${it.local ? '<p class="small muted">This server runs on localhost, so the link only opens on this computer.</p>' : ''}
+      <input class="input" readonly value="${esc(it.url)}" aria-label="Assistant link" data-url>
+      <div class="row"><button class="btn btn-line btn-sm" data-copy>Copy link</button>
+        <a class="btn btn-line btn-sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send on WhatsApp</a>
+        <a class="btn btn-line btn-sm" href="${esc(it.url)}" target="_blank" rel="noopener">Open</a></div>
+      <ol class="qa">${it.items.map((x) => `<li class="${x.answer ? 'yes' : ''}"><b>${esc(x.ask)}</b><span>${x.answer ? esc(x.answer) : '<i class="muted">Not answered yet</i>'}</span></li>`).join('')}</ol>
+      <button class="btn btn-line btn-sm" data-reset style="justify-self:start">Replace with suggested questions</button>`;
+    $('[data-copy]', box).onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(it.url);
+        toast('Link copied.');
+      } catch {
+        $('[data-url]', box).select();
+      }
+    };
+    $('[data-reset]', box).onclick = () => {
+      if (confirm('Replace the current questions with ones worked out from what the site is still missing? Answers to matching questions are kept.')) create();
+    };
+  }
+
   function renderSettings() {
     const live = site.status === 'published';
     panel.innerHTML = `
@@ -1138,6 +1295,7 @@ async function viewBuilder(id) {
         ${live ? `<button class="btn btn-line" data-offline>Take site offline</button>` : `<button class="btn btn-dark" data-golive>${site.status === 'offline' ? 'Put site back online' : 'Publish site'}</button>`}
         <p class="small muted">Also reachable at <a href="${esc(site.pathUrl)}" target="_blank" rel="noopener">${esc(location.host + site.pathUrl)}</a></p>
       </div>
+      <div class="stack" data-intake><div class="section-title">Questions for the owner</div><p class="muted small">Loading…</p></div>
       <details class="more"><summary>Business details & redesign</summary>
         <form class="stack" data-brief>
           ${briefFields(site.brief)}
@@ -1149,6 +1307,7 @@ async function viewBuilder(id) {
       <div class="danger"><b>Delete website</b><p class="small muted">Removes the site and its photos for good.</p>
         <button class="btn btn-line btn-sm" style="color:var(--red);justify-self:start" data-delete>Delete…</button></div>`;
 
+    renderIntake($('[data-intake]', panel));
     const basic = $('[data-basic]', panel);
     bindSlug(basic.slug, $('[data-slug-status]', panel), site.slug);
     basic.onsubmit = async (e) => {
