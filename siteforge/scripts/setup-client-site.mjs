@@ -5,14 +5,16 @@
 //
 // Environment:
 //   WEBBER_URL       default http://localhost:3077
-//   WEBBER_EMAIL     the account that will own the site (created if it does not exist yet)
-//   WEBBER_PASSWORD  its password (at least 10 characters)
+//   WEBBER_EMAIL     the account that will own the site (asked for if not set)
+//   WEBBER_PASSWORD  its password (asked for, hidden, if not set)
+// On a live server it stops unless the server stores data permanently (GET /healthz → persistent).
 //
 // client.json holds { slug?, brief, logo?, photos: [file names], ordering?, intake?: { intro, questions } }.
 // The intake questions become the owner's assistant link (see src/intake.js), printed at the end. Bank details are left out on purpose:
 // the owner types them into the Orders tab themselves.
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 
 const [jsonFile, photoDir] = process.argv.slice(2);
 if (!jsonFile || !photoDir) {
@@ -20,12 +22,36 @@ if (!jsonFile || !photoDir) {
   process.exit(1);
 }
 const BASE = (process.env.WEBBER_URL || 'http://localhost:3077').replace(/\/$/, '');
-const EMAIL = process.env.WEBBER_EMAIL;
-const PASSWORD = process.env.WEBBER_PASSWORD;
+
+// Ask on the terminal when the login is not in the environment. The password is not shown as it is typed.
+async function ask(question, hidden = false) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  if (hidden) rl._writeToOutput = (s) => rl.output.write(s.startsWith(question) ? s : s.includes('\n') ? '\n' : '');
+  const answer = await new Promise((r) => rl.question(question, r));
+  rl.close();
+  return answer.trim();
+}
+const looksReal = (v) => v && !/^<.*>$/.test(v.trim());
+const EMAIL = looksReal(process.env.WEBBER_EMAIL) ? process.env.WEBBER_EMAIL.trim() : await ask(`Your Webber email for ${BASE}: `);
+const PASSWORD = looksReal(process.env.WEBBER_PASSWORD) ? process.env.WEBBER_PASSWORD : await ask('Your Webber password (hidden): ', true);
 if (!EMAIL || !PASSWORD) {
-  console.error('Set WEBBER_EMAIL and WEBBER_PASSWORD for the account that will own the site.');
+  console.error('An email and password are needed for the account that will own the site.');
   process.exit(1);
 }
+
+// Refuse to set up a real client on a server that would forget the site, its photos and the answers on restart.
+const health = await fetch(`${BASE}/healthz`).then((r) => r.json()).catch(() => null);
+if (!health?.ok) {
+  console.error(`Cannot reach ${BASE}.`);
+  process.exit(1);
+}
+const local = /localhost|127\.0\.0\.1/.test(BASE);
+if (health.persistent === false && !local) {
+  console.error(`${BASE} is not storing data permanently (database: ${health.db}, files: ${health.storage}).`);
+  console.error('Set DATABASE_URL (Supabase) and STORAGE_DRIVER=s3 with the bucket settings on the host first; see docs/DEPLOY.md.');
+  process.exit(1);
+}
+console.log(`Server: ${BASE} (database ${health.db || 'unknown'}, files ${health.storage || 'unknown'})`);
 const spec = JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
 
 let cookie = '';

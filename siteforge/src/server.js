@@ -7,7 +7,7 @@ import express from 'express';
 import path from 'node:path';
 import { config, ROOT, RESERVED_SLUGS, siteUrl } from './config.js';
 import { formBody, takeOrder } from './orders.js';
-import { q } from './db.js';
+import { q, dbKind } from './db.js';
 import { loadUser, sameOriginOnly, tooManyAttempts } from './auth.js';
 import { intakePage, intakeDonePage, applyAnswers } from './intake.js';
 import { setOrderSection } from './design.js';
@@ -30,7 +30,8 @@ export default app; // Vercel runs the exported Express app
 app.disable('x-powered-by');
 app.set('trust proxy', true);
 
-app.get('/healthz', (_req, res) => res.json({ ok: true }));
+// "persistent" says whether data survives a restart: a real database and bucket storage, not memory or local disk.
+app.get('/healthz', (_req, res) => res.json({ ok: true, db: dbKind, storage: config.storage.driver, persistent: dbKind === 'supabase-postgres' && config.storage.driver === 's3' && process.env.DB_MEMORY !== '1' }));
 app.get('/favicon.ico', (req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
   if (host === config.rootDomain || !host.endsWith(`.${config.rootDomain}`)) return res.redirect(301, '/static/icon.svg');
