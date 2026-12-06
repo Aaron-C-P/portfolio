@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
+import { Link } from "react-router-dom";
 import bookWrap from "@/assets/portfolio/book-gentle-architect.jpg";
+import { Play } from "lucide-react";
+import { book, bookOnSale } from "@/data/book";
+import { BookTrailer } from "@/components/studio/BookTrailer";
 
 /** The supplied artwork is a full wrap (back, spine, front). The front cover is the right-hand 2:3 panel. */
 export const FrontCover = ({ className = "" }: { className?: string }) => (
@@ -17,6 +21,7 @@ export const FrontCover = ({ className = "" }: { className?: string }) => (
 /** Front cover that turns over to show the back cover and spine. */
 export const BookShowcase = ({ href }: { href?: string | null }) => {
   const [wrap, setWrap] = useState(false);
+  const [trailer, setTrailer] = useState(false);
   return (
     <div className="grid items-center gap-6 rounded-3xl border border-line bg-panel p-5 md:grid-cols-[220px_1fr] md:p-8">
       <motion.div whileHover={{ rotate: -1.5, y: -4 }} transition={{ type: "spring", stiffness: 260, damping: 20 }} className="mx-auto w-44 md:w-full">
@@ -29,12 +34,35 @@ export const BookShowcase = ({ href }: { href?: string | null }) => {
         <p className="mt-3 text-soft">
           Reflections that began as quiet notes to myself: ambition, faith and becoming, written by someone who spends the day debugging code and the night drafting chapters.
         </p>
+        {!bookOnSale() && (
+          <p className="mt-3 inline-block rounded-full bg-amber-300/20 px-3 py-1 text-xs font-bold uppercase tracking-widest text-amber-500">
+            Coming soon to Amazon and Kindle
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap gap-3">
+          {book.kindle && (
+            <a href={book.kindle} target="_blank" rel="noopener noreferrer" className="btn-primary">
+              Buy on Kindle
+            </a>
+          )}
+          {book.paperback && (
+            <a href={book.paperback} target="_blank" rel="noopener noreferrer" className={book.kindle ? "btn-ghost" : "btn-primary"}>
+              Buy the paperback
+            </a>
+          )}
+          {!bookOnSale() && (
+            <Link to="/contact" className="btn-primary">
+              Tell me when it’s out
+            </Link>
+          )}
           {href && (
-            <a href={href} target="_blank" rel="noopener noreferrer" className="btn-primary">
+            <a href={href} target="_blank" rel="noopener noreferrer" className="btn-ghost">
               Find the book
             </a>
           )}
+          <button type="button" onClick={() => setTrailer(true)} className="btn-ghost inline-flex items-center gap-2">
+            <Play className="h-4 w-4" aria-hidden="true" /> Watch the trailer
+          </button>
           <button type="button" onClick={() => setWrap(!wrap)} aria-expanded={wrap} className="btn-ghost">
             {wrap ? "Hide the full cover" : "See the back cover and spine"}
           </button>
@@ -49,6 +77,7 @@ export const BookShowcase = ({ href }: { href?: string | null }) => {
           className="w-full rounded-xl border border-line md:col-span-2"
         />
       )}
+      {trailer && <BookTrailer onClose={() => setTrailer(false)} />}
     </div>
   );
 };

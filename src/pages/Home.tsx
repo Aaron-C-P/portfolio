@@ -12,6 +12,7 @@ import { SeasonalBackdrop } from "@/components/studio/SeasonalBackdrop";
 import { AdminStrip } from "@/components/studio/AdminStrip";
 import { HomeDoors } from "@/components/studio/HomeDoors";
 import { ServicesShowcase } from "@/components/studio/ServicesShowcase";
+import { BookShowcase } from "@/components/studio/BookCover";
 import { Testimonials } from "@/components/studio/Testimonials";
 import { Montage } from "@/components/studio/Montage";
 import { BrandAd } from "@/components/studio/BrandAd";
@@ -221,6 +222,12 @@ const Home = () => {
       <HomeDoors />
 
       <ServicesShowcase />
+
+      <section aria-label="My book" className="mx-auto max-w-6xl px-5 pt-14">
+        <Reveal>
+          <BookShowcase />
+        </Reveal>
+      </section>
 
       <AdminStrip />
 

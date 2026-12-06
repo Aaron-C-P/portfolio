@@ -506,9 +506,10 @@ export const projects: Project[] = [
     conceptual: [
       "Live AI calls need an OpenRouter key, so they are not switched on for visitors yet",
       "Card payments, custom domains and public sign-ups are built but not launched",
+      "Bring your own site: paste the link to an existing website and The Webber rebuilds it as a site the owner can edit. A first run copied Merchant’s Dessert Studio, a static site, in full: layout, sections, menu and photos. It is not in the public app yet",
     ],
     story:
-      "The idea came from a simple question: how do I offer something I can leave online that earns without me working daily? A site that clients edit themselves, stored as plain files in a bucket, with a link each, fits that. The hard part is failure handling: free models are busy or sometimes reply with something that is not a web page, so every request falls through to the next model and the customer still ends up with a site.",
+      "The idea came from a simple question: how do I offer something I can leave online that earns without me working daily? A site that clients edit themselves, stored as plain files in a bucket, with a link each, fits that. The hard part is failure handling: free models are busy or sometimes reply with something that is not a web page, so every request falls through to the next model and the customer still ends up with a site. The next step turns The Webber into a way in for sites that already exist. Earlier attempts at importing a site only guessed at what was on the page and how it was laid out. The first full copy, of Merchant’s Dessert Studio, came from reading the page’s own HTML and CSS, with no vision model looking at screenshots. A business with a fixed site it can’t change can drop in its link and get the same site back, now editable and managed like any other Webber site.",
     image: webberHome,
     imageAlt: "The Webber landing page: Spin your website in a minute",
     live: null,

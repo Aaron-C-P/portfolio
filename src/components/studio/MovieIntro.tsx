@@ -3,8 +3,11 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Pause, Play, X } from "lucide-react";
 import { Spider } from "@/components/studio/Spider";
+import coverFront from "@/assets/book/cover-front.webp";
 import { AppTile, ResumeStudioIcon } from "@/components/studio/AppIcon";
 import { brand, projects } from "@/data/studio";
+import { BOOK_IMAGES, BookOnStage, BookStage, BookTrailer } from "@/components/studio/BookTrailer";
+import { bookOnSale } from "@/data/book";
 
 const WEBBER_URL = "https://webber-beryl.vercel.app/";
 const bySlug = (s: string) => projects.find((p) => p.slug === s)?.image ?? null;
@@ -21,12 +24,14 @@ interface Scene {
   bg: string | null;
 }
 
-// Five scenes, one idea each, laid out like a magazine cover: a full photo, a big serif headline, a few short lines.
+// Six scenes, one idea each, laid out like a magazine cover: a full photo, a big serif headline, a few short lines.
+// The book scene stands on the book's own set (BookStage) instead of a photo.
 const SCENES: Scene[] = [
   { key: "hello", kicker: "Hello", title: brand.name, lines: ["Technology and digital solutions, built in Jamaica for the world."], bg: bySlug("chef-hudsons-christmas-cakes") },
   { key: "do", kicker: "What I do", title: "Websites, apps and data", lines: ["Sites and ordering systems for small businesses", "Dashboards that turn numbers into decisions", "Automation that saves hours every week"], bg: bySlug("errands") },
   { key: "work", kicker: "Recent work", title: "Built and shipped", lines: [], bg: bySlug("egzit") },
   { key: "new", kicker: "New this year", title: "Two tools you can use today", lines: ["The Webber: describe a business, get a website", "Résumé Studio: a résumé that looks good and reads well to hiring systems"], bg: bySlug("the-webber") },
+  { key: "book", kicker: "My book", title: "Gentle Architect", lines: ["The Lonely Build: a memoir about becoming the architect of your own life.", bookOnSale() ? "Out now on Amazon and Kindle." : "Coming soon to Amazon and Kindle."], bg: null },
   { key: "end", kicker: "Let’s talk", title: "Have something in mind?", lines: ["Have a look around, or try The Webber for free."], bg: bySlug("chef-hudsons-christmas-cakes") },
 ];
 
@@ -71,6 +76,7 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
   const [i, setI] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [trailer, setTrailer] = useState(false);
   const last = i === SCENES.length - 1;
   const ms = durationOf(SCENES[i]);
   const auto = !reduce && !paused && !last && !loading;
@@ -95,6 +101,7 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
     SCENES.forEach((s) => {
       if (s.bg) new Image().src = s.bg;
     });
+    BOOK_IMAGES.forEach((src) => { new Image().src = src; });
     const t = setTimeout(() => setLoading(false), reduce ? 0 : LOADER_MS);
     return () => clearTimeout(t);
   }, [open, reduce]);
@@ -148,6 +155,15 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
       {/* Full-bleed photo with a slow zoom, cross-fading between scenes, under a scrim that keeps the words readable. */}
       <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
         <AnimatePresence>
+          {sc.key === "book" && (
+            <motion.div key="book-stage" className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 1.4, ease } }} exit={{ opacity: 0, transition: { duration: 1.2 } }}>
+              <BookStage>
+                <div className="hidden md:block">
+                  <BookOnStage ms={durationOf(sc)} size="54vh" side="right" />
+                </div>
+              </BookStage>
+            </motion.div>
+          )}
           {sc.bg && (
             <motion.div key={sc.key} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 1.4, ease } }} exit={{ opacity: 0, transition: { duration: 1.2 } }}>
               {/* The photos are screenshots with their own words on them, so they sit out of focus: colour and mood, not text. */}
@@ -208,12 +224,22 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
                 </div>
               )}
 
+              {sc.key === "book" && (
+                <motion.img src={coverFront} alt="Front cover of Gentle Architect: The Lonely Build" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5, duration: 0.9, ease }} className="mt-6 w-28 rounded-[3px] shadow-2xl shadow-black/70 md:hidden" />
+              )}
+
               {sc.lines.length > 0 && (
                 <ul className="mt-7 max-w-2xl space-y-2.5 text-lg leading-relaxed text-white/85 sm:text-xl">
                   {sc.lines.map((l, n) => (
                     <motion.li key={l} initial={{ opacity: 0, y: reduce ? 0 : 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: lineDelay(n), duration: 0.7, ease }}>{l}</motion.li>
                   ))}
                 </ul>
+              )}
+
+              {sc.key === "book" && (
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduce ? 0 : 1.6, duration: 0.6 }} className="mt-8">
+                  <button onClick={() => { setPaused(true); setTrailer(true); }} className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold uppercase tracking-[0.2em] text-[#0b0709] hover:bg-amber-100"><Play className="h-4 w-4" /> Watch the trailer</button>
+                </motion.div>
               )}
 
               {last && (
@@ -274,6 +300,8 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {trailer && <BookTrailer zIndex={2147483001} onClose={() => { setTrailer(false); setPaused(false); }} />}
     </div>,
     document.body,
   );
