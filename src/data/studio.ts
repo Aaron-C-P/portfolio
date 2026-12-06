@@ -32,6 +32,8 @@ import webberHome from "@/assets/work/webber-home.jpg";
 import webberDashboard from "@/assets/work/webber-dashboard.jpg";
 import webberBuilder from "@/assets/work/webber-builder.jpg";
 import webberNew from "@/assets/work/webber-new.jpg";
+import skillYardHome from "@/assets/work/skillyard-home.png";
+import skillYardList from "@/assets/work/skillyard-list.png";
 import hamsterHaven from "@/assets/work/hamster-haven.webp";
 
 export { hamsterHaven };
@@ -520,6 +522,41 @@ export const projects: Project[] = [
       { src: webberDashboard, alt: "The Webber dashboard with three demo websites", caption: "The dashboard: each site is live or offline, with the monthly AI count." },
       { src: webberBuilder, alt: "The Webber editor with the AI panel and model picker", caption: "The editor: ask the AI for a change and choose which free model does it." },
       { src: webberNew, alt: "The Webber new website form", caption: "A new site starts from a few plain questions." },
+    ],
+  },
+  {
+    slug: "skill-yard",
+    name: "Skill Yard",
+    kind: "Study finder for Jamaica",
+    status: "Working prototype",
+    oneLiner: "Search 835 courses, certificates and degrees from 13 Jamaican institutions, compare fees, and never miss an application deadline.",
+    purpose: "One place for Jamaicans to find what to study next, near home or online, with real fees, entry requirements and dates side by side.",
+    problem: "Programme details are spread across many institution websites, each laid out differently. Comparing cost, length and deadlines means opening dozens of tabs, and a missed deadline can cost a year.",
+    solution:
+      "Every programme is searchable in one place by subject, institution, level, parish, cost, length and whether applications are open. Up to three programmes line up in a comparison table, a saved list is sorted by soonest deadline, and a Remind me button adds the deadline to the person’s own calendar with alerts 7, 3 and 1 days before. Everything is kept on the device, so there are no accounts to make.",
+    role: "Rebuilt the idea as a new Jamaica-themed product: brand, icon, search and ranking, filters, comparison, calendar reminders, accessible interface and the data pipeline that gathered the programme records.",
+    tech: ["React", "TypeScript", "Vite", "Tailwind CSS", "Static JSON data", "iCalendar (.ics) export"],
+    verified: [
+      "The screenshots are the running app using real programme records",
+      "835 programmes and 13 institutions load and search in the browser, with filters kept in the page address so results can be shared",
+      "The app builds cleanly and works from the keyboard, with labelled controls and a skip link",
+    ],
+    conceptual: [
+      "Programme details are a snapshot from December 2026 and need a refresh process to stay current",
+      "Only about 95 programmes list a price and most do not list a length, because the source records leave them blank",
+      "Accounts and email reminders are left out on purpose: saving and reminders work on the device and through calendar files",
+      "Not deployed yet",
+    ],
+    story:
+      "The starting point was an existing programme finder for Jamaica. I rebuilt it from what a visitor can see, gave it its own name, colours and icon, and changed it to run without a server: the records are static files, search and ranking happen in the browser, and a calendar file replaces email reminders. That makes it cheap to host and easy to take to other countries or sectors later.",
+    image: skillYardHome,
+    imageAlt: "Skill Yard home page: Find the programme that gets you where you are going",
+    live: null,
+    repo: null,
+    featured: true,
+    services: ["custom-applications", "web-development"],
+    gallery: [
+      { src: skillYardList, alt: "Skill Yard search results for nursing", caption: "Search and filters: field, level, parish, cost, length and application status." },
     ],
   },
   {
