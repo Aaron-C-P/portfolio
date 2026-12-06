@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Mail, MessageCircle, Phone } from "lucide-react";
 import { brand, hamsterHaven } from "@/data/studio";
 import { offers } from "@/data/studentHelp";
+import skillYardHome from "@/assets/work/skillyard-home.png";
 import page01 from "@/assets/pizza/page-01.jpg";
 import page02 from "@/assets/pizza/page-02.jpg";
 import page03 from "@/assets/pizza/page-03.jpg";
@@ -90,6 +91,18 @@ const AssignmentHelp = () => {
         <Tilt3D><img src={hamsterHaven} alt="A cardboard prototype of a modular hamster habitat on a wooden table" className="w-full rounded-3xl border border-line object-cover" loading="lazy" /></Tilt3D>
         <Link to="/work/help-hamster-haven" className={`${action} mt-4`}>
           Move over it to tilt it. Read the project <ArrowRight className="h-4 w-4 text-violet-light" aria-hidden="true" />
+        </Link>
+      </section>
+
+      <section className="mt-16" aria-labelledby="skillyard">
+        <p className="font-hand text-2xl text-violet-light">Find what to study next</p>
+        <h2 id="skillyard" className="text-3xl font-extrabold tracking-tight md:text-4xl">
+          Skill Yard
+        </h2>
+        <p className="mb-6 mt-3 max-w-2xl text-soft">A study finder for Jamaica: search 835 courses, certificates and degrees from 13 institutions, compare fees side by side and save deadlines to your calendar. Useful when you are choosing what to do after CSEC or CAPE.</p>
+        <img src={skillYardHome} alt="Skill Yard home page: Find the programme that gets you where you are going" className="w-full rounded-3xl border border-line object-cover" loading="lazy" />
+        <Link to="/work/skill-yard" className={`${action} mt-4`}>
+          Read the project <ArrowRight className="h-4 w-4 text-violet-light" aria-hidden="true" />
         </Link>
       </section>
 
