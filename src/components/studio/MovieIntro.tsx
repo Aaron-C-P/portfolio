@@ -6,14 +6,15 @@ import { Spider } from "@/components/studio/Spider";
 import coverFront from "@/assets/book/cover-front.webp";
 import { AppTile, ResumeStudioIcon } from "@/components/studio/AppIcon";
 import { brand, projects } from "@/data/studio";
-import { BOOK_IMAGES, BookOnStage, BookStage, BookTrailer } from "@/components/studio/BookTrailer";
+import { BOOK_IMAGES, BookOnStage, BookStage, BookTrailer, SoundButton } from "@/components/studio/BookTrailer";
+import { getScore } from "@/lib/bookScore";
 import { bookOnSale } from "@/data/book";
 
 const WEBBER_URL = "https://webber-beryl.vercel.app/";
 const bySlug = (s: string) => projects.find((p) => p.slug === s)?.image ?? null;
 const shown = ["chef-hudsons-christmas-cakes", "errands", "egzit", "the-webber"].map((s) => projects.find((p) => p.slug === s)).filter((p): p is (typeof projects)[number] => !!p && !!p.image);
 
-const SEEN = "intro-seen-v3";
+const SEEN = "intro-seen-v4"; // v4: the book scene and music; everyone sees the intro once more
 const SERIF = { fontFamily: "'Playfair Display', Georgia, serif" };
 
 interface Scene {
@@ -24,14 +25,14 @@ interface Scene {
   bg: string | null;
 }
 
-// Six scenes, one idea each, laid out like a magazine cover: a full photo, a big serif headline, a few short lines.
+// Six scenes (the book second), one idea each, laid out like a magazine cover: a full photo, a big serif headline, a few short lines.
 // The book scene stands on the book's own set (BookStage) instead of a photo.
 const SCENES: Scene[] = [
   { key: "hello", kicker: "Hello", title: brand.name, lines: ["Technology and digital solutions, built in Jamaica for the world."], bg: bySlug("chef-hudsons-christmas-cakes") },
+  { key: "book", kicker: "My book", title: "Gentle Architect", lines: ["The Lonely Build: a memoir about becoming the architect of your own life.", bookOnSale() ? "Out now on Amazon and Kindle." : "Coming soon to Amazon and Kindle."], bg: null },
   { key: "do", kicker: "What I do", title: "Websites, apps and data", lines: ["Sites and ordering systems for small businesses", "Dashboards that turn numbers into decisions", "Automation that saves hours every week"], bg: bySlug("errands") },
   { key: "work", kicker: "Recent work", title: "Built and shipped", lines: [], bg: bySlug("egzit") },
   { key: "new", kicker: "New this year", title: "Two tools you can use today", lines: ["The Webber: describe a business, get a website", "Résumé Studio: a résumé that looks good and reads well to hiring systems"], bg: bySlug("the-webber") },
-  { key: "book", kicker: "My book", title: "Gentle Architect", lines: ["The Lonely Build: a memoir about becoming the architect of your own life.", bookOnSale() ? "Out now on Amazon and Kindle." : "Coming soon to Amazon and Kindle."], bg: null },
   { key: "end", kicker: "Let’s talk", title: "Have something in mind?", lines: ["Have a look around, or try The Webber for free."], bg: bySlug("chef-hudsons-christmas-cakes") },
 ];
 
@@ -87,6 +88,7 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
     } catch {
       /* private mode: it just plays again next time */
     }
+    getScore().stop();
     setOpen(false);
   }, []);
   const go = useCallback((n: number) => {
@@ -94,6 +96,24 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
     setI(Math.max(0, Math.min(SCENES.length - 1, n)));
     setElapsed(0);
   }, []);
+
+  // Music: browsers only allow sound after a click or key press, so the score starts on the first one in the intro.
+  useEffect(() => {
+    if (!open) return;
+    const score = getScore();
+    const begin = () => { if (!score.muted) score.start(); };
+    window.addEventListener("pointerdown", begin, { once: true, capture: true });
+    window.addEventListener("keydown", begin, { once: true, capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", begin, { capture: true });
+      window.removeEventListener("keydown", begin, { capture: true });
+      score.stop();
+    };
+  }, [open]);
+  // A soft clunk as each scene opens (the book scene, where the lights come on, gets a full one).
+  useEffect(() => {
+    if (open && !loading) getScore().hit(SCENES[i].key === "book" ? 1 : 0.45);
+  }, [open, loading, i]);
 
   // Warm the photos while the loader runs, so each scene opens on a sharp image.
   useEffect(() => {
@@ -178,7 +198,7 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
       {/* Top bar: monogram and scene count, the way a magazine marks its pages. */}
       <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-6 py-5 sm:px-10">
         <span style={SERIF} className="text-xl italic tracking-wide text-white/90">AP</span>
-        <span className="font-mono text-xs tracking-[0.3em] text-white/60">{pad(i + 1)} / {pad(SCENES.length)}</span>
+        <span className="flex items-center gap-3"><SoundButton /><span className="font-mono text-xs tracking-[0.3em] text-white/60">{pad(i + 1)} / {pad(SCENES.length)}</span></span>
       </div>
 
       <div className="absolute inset-x-0 top-14 bottom-20 z-10 flex flex-col overflow-y-auto px-6 sm:px-10">
@@ -301,7 +321,7 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
         )}
       </AnimatePresence>
 
-      {trailer && <BookTrailer zIndex={2147483001} onClose={() => { setTrailer(false); setPaused(false); }} />}
+      {trailer && <BookTrailer zIndex={2147483001} ownMusic={false} onClose={() => { setTrailer(false); setPaused(false); }} />}
     </div>,
     document.body,
   );

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Pause, Play, RotateCcw, X } from "lucide-react";
+import { Pause, Play, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
+import { getScore } from "@/lib/bookScore";
 import coverFront from "@/assets/book/cover-front.webp";
 import road from "@/assets/book/road.webp";
 import alone from "@/assets/book/alone.webp";
@@ -170,6 +171,24 @@ export const BookOnStage = ({ ms = 7000, size = "52vh", side = "center" }: { ms?
   );
 };
 
+/** Sound on/off. Before the music has started it reads "Sound on" so visitors know there is a score. */
+export const SoundButton = ({ className = "" }: { className?: string }) => {
+  const score = getScore();
+  const [s, setS] = useState({ playing: score.playing, muted: score.muted });
+  useEffect(() => score.subscribe(setS), [score]);
+  const on = s.playing && !s.muted;
+  const click = () => {
+    if (!s.playing) { score.setMuted(false); score.start(); }
+    else score.setMuted(!s.muted);
+  };
+  return (
+    <button type="button" onClick={click} aria-label={on ? "Turn the music off" : "Turn the music on"} aria-pressed={on} className={`inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2 text-xs font-semibold uppercase tracking-widest text-white hover:bg-white/20 ${className}`}>
+      {on ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+      {!s.playing && <span>Sound on</span>}
+    </button>
+  );
+};
+
 /* ---------- the shots ---------- */
 
 type Shot =
@@ -275,13 +294,33 @@ const EndCard = ({ onReplay, onClose }: { onReplay: () => void; onClose: () => v
 );
 
 /** Full-screen trailer. Space pauses, Esc closes. With reduced motion it goes straight to the end card. */
-export const BookTrailer = ({ onClose, zIndex = 100 }: { onClose: () => void; zIndex?: number }) => {
+/** ownMusic: stop the score when the trailer closes (false when the home intro owns the music). */
+export const BookTrailer = ({ onClose, zIndex = 100, ownMusic = true }: { onClose: () => void; zIndex?: number; ownMusic?: boolean }) => {
   const reduce = useReducedMotion();
   const last = SHOTS.length - 1;
   const [i, setI] = useState(reduce ? last : 0);
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);
   const shot = SHOTS[i];
+
+  // The score starts with the trailer (it was opened by a click, so the browser allows sound).
+  useEffect(() => {
+    const score = getScore();
+    score.start();
+    return () => { if (ownMusic) score.stop(); };
+  }, [ownMusic]);
+
+  // Lights clunk on with each shot, a swell runs up to the title, and the title lands on a hit.
+  useEffect(() => {
+    const k = SHOTS[i].kind;
+    if (k === "sketch" || k === "hero") getScore().hit();
+    if (k === "title") getScore().hit(1.3);
+  }, [i, run]);
+  useEffect(() => {
+    if (SHOTS[i].kind !== "quote" || paused) return;
+    const t = setTimeout(() => getScore().rise(2.6), Math.max(0, SHOTS[i].ms - 2600));
+    return () => clearTimeout(t);
+  }, [i, run, paused]);
 
   // Load every picture up front so no shot opens on a half-drawn image.
   useEffect(() => { BOOK_IMAGES.forEach((s) => { new Image().src = s; }); }, []);
@@ -328,6 +367,7 @@ export const BookTrailer = ({ onClose, zIndex = 100 }: { onClose: () => void; zI
       ))}
 
       <div className="absolute right-3 top-3 z-40 flex gap-2">
+        <SoundButton />
         {i !== last && (
           <>
             <button type="button" onClick={() => setPaused((p) => !p)} aria-label={paused ? "Play" : "Pause"} className="rounded-full bg-white/10 p-2 text-white hover:bg-white/20">
