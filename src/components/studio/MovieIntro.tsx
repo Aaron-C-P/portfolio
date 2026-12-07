@@ -8,6 +8,7 @@ import { AppTile, ResumeStudioIcon } from "@/components/studio/AppIcon";
 import { brand, projects } from "@/data/studio";
 import { BOOK_IMAGES, BookOnStage, BookStage, BookTrailer, SoundButton } from "@/components/studio/BookTrailer";
 import { getScore } from "@/lib/bookScore";
+import { FloatingShot } from "@/components/studio/Intro3D";
 import { bookOnSale } from "@/data/book";
 
 const WEBBER_URL = "https://webber-beryl.vercel.app/";
@@ -46,10 +47,10 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A headline that rises word by word out of a mask, the way fashion sites reveal their cover lines. */
 const MaskedTitle = ({ text, reduce }: { text: string; reduce: boolean | null }) => (
-  <h2 style={SERIF} className="text-[2.6rem] font-medium leading-[1.05] tracking-tight text-white sm:text-7xl">
+  <h2 style={{ ...SERIF, perspective: "700px" }} className="text-[2.6rem] font-medium leading-[1.05] tracking-tight text-white sm:text-7xl">
     {text.split(" ").map((w, n) => (
       <span key={n} className="mr-[0.25em] -mb-[0.18em] inline-block overflow-hidden pb-[0.18em] align-bottom">
-        <motion.span className="inline-block" initial={{ y: reduce ? 0 : "105%", opacity: reduce ? 0 : 1 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: reduce ? 0 : 0.25 + n * 0.09, duration: 0.9, ease }}>
+        <motion.span className="inline-block origin-bottom" style={{ textShadow: "0 6px 18px rgba(0,0,0,.45)" }} initial={{ y: reduce ? 0 : "105%", rotateX: reduce ? 0 : -75, opacity: reduce ? 0 : 1 }} animate={{ y: 0, rotateX: 0, opacity: 1 }} transition={{ delay: reduce ? 0 : 0.25 + n * 0.09, duration: 0.9, ease }}>
           {w}
         </motion.span>
       </span>
@@ -188,6 +189,7 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
             <motion.div key={sc.key} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 1.4, ease } }} exit={{ opacity: 0, transition: { duration: 1.2 } }}>
               {/* The photos are screenshots with their own words on them, so they sit out of focus: colour and mood, not text. */}
               <img src={sc.bg} alt="" className="iv-kb h-full w-full object-cover object-top blur-[14px] saturate-[1.15]" />
+              {sc.key !== "work" && <FloatingShot src={sc.bg} />}
             </motion.div>
           )}
         </AnimatePresence>
@@ -222,9 +224,9 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
               </div>
 
               {sc.key === "work" && (
-                <div className="mt-9 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+                <div className="mt-9 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4" style={{ perspective: "900px" }}>
                   {shown.map((p, n) => (
-                    <motion.figure key={p.slug} initial={{ opacity: 0, y: reduce ? 0 : 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: lineDelay(n), duration: 0.9, ease }}>
+                    <motion.figure key={p.slug} style={{ transformStyle: "preserve-3d" }} whileHover={reduce ? undefined : { rotateY: -12, z: 30 }} initial={{ opacity: 0, y: reduce ? 0 : 24, rotateY: reduce ? 0 : 55 }} animate={{ opacity: 1, y: 0, rotateY: 0 }} transition={{ delay: lineDelay(n), duration: 0.9, ease }}>
                       <div className="overflow-hidden rounded-sm ring-1 ring-white/20">
                         <img src={p.image ?? ""} alt="" className="aspect-[4/5] w-full object-cover object-top" />
                       </div>

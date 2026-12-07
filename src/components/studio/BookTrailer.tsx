@@ -10,6 +10,7 @@ import alone from "@/assets/book/alone.webp";
 import bricks from "@/assets/book/bricks.webp";
 import library from "@/assets/book/library.webp";
 import { book, bookOnSale } from "@/data/book";
+import { Book3D } from "@/components/studio/Intro3D";
 
 /*
  * A cinematic trailer for the book, in the style of a car-reveal intro: letterbox bars, darkness, lights that flicker on,
@@ -162,7 +163,7 @@ export const BookOnStage = ({ ms = 7000, size = "52vh", side = "center" }: { ms?
         animate={{ scale: reduce ? 1 : 1.06, opacity: 1 }}
         transition={{ scale: { duration: ms / 1000, ease: "linear" }, opacity: { delay: 1.2, duration: 1.4 } }}
       >
-        <div style={{ height: size }}><Cover /></div>
+        <Book3D size={size} cover={<Cover className="!h-full !w-full" />} />
         <div aria-hidden="true" className="flex flex-col justify-end overflow-hidden opacity-25" style={{ height: `calc(${size} * 0.3)`, transform: "scaleY(-1)", maskImage: "linear-gradient(to top, black, transparent 90%)", WebkitMaskImage: "linear-gradient(to top, black, transparent 90%)" }}>
           <div className="shrink-0" style={{ height: size }}><Cover sweep={null} /></div>
         </div>
