@@ -50,7 +50,7 @@ export const brand = {
   phone: "(876) 790-2268",
   phoneHref: "tel:8767902268",
   github: "https://github.com/Aaron-C-P",
-  linkedin: "https://linkedin.com/in/aaron-prince-b912b121",
+  linkedin: "https://linkedin.com/in/aaron-prince-b912b1210",
   resume: "https://drive.google.com/file/d/1EnEtEyJYoFUAIWK48TKc4A0S18dQROjx/view?usp=sharing",
   resumeAvailable: false as boolean,
   resumeRequest:
