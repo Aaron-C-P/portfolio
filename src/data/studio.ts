@@ -32,6 +32,7 @@ import webberHome from "@/assets/work/webber-home.jpg";
 import webberDashboard from "@/assets/work/webber-dashboard.jpg";
 import webberBuilder from "@/assets/work/webber-builder.jpg";
 import webberNew from "@/assets/work/webber-new.jpg";
+import bookCoverImage from "@/assets/book/cover-front.webp";
 import skillYardHome from "@/assets/work/skillyard-home.png";
 import skillYardList from "@/assets/work/skillyard-list.png";
 import hamsterHaven from "@/assets/work/hamster-haven.webp";
@@ -922,6 +923,17 @@ export interface FeedPost {
 
 /** Posts from my own LinkedIn activity, reproduced here. */
 export const feed: FeedPost[] = [
+  {
+    id: "gentle-architect-out-now",
+    achievement: "My book, Gentle Architect: The Lonely Build, is out now",
+    date: "December 2026",
+    source: "Amazon Kindle",
+    text: "A self-published memoir about becoming the architect of your own life, now on Amazon Kindle.",
+    image: bookCoverImage,
+    imageAlt: "Front cover of Gentle Architect: The Lonely Build",
+    note: "Self-published.",
+    href: "https://a.co/d/01zRZzWw",
+  },
   {
     id: "power-bi-data-modeling",
     achievement: "LinkedIn Learning: Power BI Data Modeling, Build a Production-Ready Model",

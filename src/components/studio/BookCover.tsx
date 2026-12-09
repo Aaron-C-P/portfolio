@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import bookWrap from "@/assets/portfolio/book-gentle-architect.jpg";
 import { Play } from "lucide-react";
-import { book, bookOnSale } from "@/data/book";
+import { book, bookOnSale, bookWhere } from "@/data/book";
 import { BookTrailer } from "@/components/studio/BookTrailer";
 
 /** The supplied artwork is a full wrap (back, spine, front). The front cover is the right-hand 2:3 panel. */
@@ -34,6 +34,11 @@ export const BookShowcase = ({ href }: { href?: string | null }) => {
         <p className="mt-3 text-soft">
           Reflections that began as quiet notes to myself: ambition, faith and becoming, written by someone who spends the day debugging code and the night drafting chapters.
         </p>
+        {bookOnSale() && (
+          <p className="mt-3 inline-block rounded-full bg-amber-300/20 px-3 py-1 text-xs font-bold uppercase tracking-widest text-amber-500">
+            Out now {bookWhere()}
+          </p>
+        )}
         {!bookOnSale() && (
           <p className="mt-3 inline-block rounded-full bg-amber-300/20 px-3 py-1 text-xs font-bold uppercase tracking-widest text-amber-500">
             Coming soon to Amazon and Kindle

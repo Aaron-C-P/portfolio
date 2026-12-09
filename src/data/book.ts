@@ -5,8 +5,10 @@
  */
 export const book = {
   title: "Gentle Architect: The Lonely Build",
-  kindle: null as string | null, // e.g. "https://www.amazon.com/dp/B0XXXXXXXX"
+  kindle: "https://a.co/d/01zRZzWw" as string | null,
   paperback: null as string | null, // e.g. "https://www.amazon.com/dp/1234567890"
 };
 
 export const bookOnSale = () => Boolean(book.kindle || book.paperback);
+/** Names only the formats that actually have a link. */
+export const bookWhere = () => (book.kindle && book.paperback ? "on Amazon, in Kindle and paperback" : book.kindle ? "on Amazon Kindle" : "in paperback on Amazon");

@@ -1,3 +1,4 @@
+import { book } from "@/data/book";
 import { Link } from "react-router-dom";
 import { Download } from "lucide-react";
 import { competencies } from "@/data/skills";
@@ -57,9 +58,16 @@ const About = () => {
               <FrontCover className="w-16 shrink-0" />
               <span>
                 <span className="block text-base font-semibold">Gentle Architect: The Lonely Build</span>
-                <span className="block text-sm text-soft">My self-published book. See the cover.</span>
+                <span className="block text-sm text-soft">My self-published book, out now. See the cover.</span>
               </span>
             </Link>
+            {book.kindle && (
+              <p>
+                <a href={book.kindle} target="_blank" rel="noopener noreferrer" className="btn-primary">
+                  Buy on Kindle
+                </a>
+              </p>
+            )}
           </div>
           <div className="mt-7 flex flex-wrap gap-3">
             <Link to="/journey" className="btn-primary">

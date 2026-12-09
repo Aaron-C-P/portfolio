@@ -9,7 +9,7 @@ import { brand, projects } from "@/data/studio";
 import { BOOK_IMAGES, BookOnStage, BookStage, BookTrailer, SoundButton } from "@/components/studio/BookTrailer";
 import { getScore } from "@/lib/bookScore";
 import { FloatingShot } from "@/components/studio/Intro3D";
-import { bookOnSale } from "@/data/book";
+import { book, bookOnSale, bookWhere } from "@/data/book";
 
 const WEBBER_URL = "https://webber-beryl.vercel.app/";
 const bySlug = (s: string) => projects.find((p) => p.slug === s)?.image ?? null;
@@ -30,7 +30,7 @@ interface Scene {
 // The book scene stands on the book's own set (BookStage) instead of a photo.
 const SCENES: Scene[] = [
   { key: "hello", kicker: "Hello", title: brand.name, lines: ["Technology and digital solutions, built in Jamaica for the world."], bg: bySlug("chef-hudsons-christmas-cakes") },
-  { key: "book", kicker: "My book", title: "Gentle Architect", lines: ["The Lonely Build: a memoir about becoming the architect of your own life.", bookOnSale() ? "Out now on Amazon and Kindle." : "Coming soon to Amazon and Kindle."], bg: null },
+  { key: "book", kicker: "My book", title: "Gentle Architect", lines: ["The Lonely Build: a memoir about becoming the architect of your own life.", bookOnSale() ? `Out now ${bookWhere()}.` : "Coming soon to Amazon and Kindle."], bg: null },
   { key: "do", kicker: "What I do", title: "Websites, apps and data", lines: ["Sites and ordering systems for small businesses", "Dashboards that turn numbers into decisions", "Automation that saves hours every week"], bg: bySlug("errands") },
   { key: "work", kicker: "Recent work", title: "Built and shipped", lines: [], bg: bySlug("egzit") },
   { key: "new", kicker: "New this year", title: "Two tools you can use today", lines: ["The Webber: describe a business, get a website", "Résumé Studio: a résumé that looks good and reads well to hiring systems"], bg: bySlug("the-webber") },
@@ -259,7 +259,8 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
               )}
 
               {sc.key === "book" && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduce ? 0 : 1.6, duration: 0.6 }} className="mt-8">
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduce ? 0 : 1.6, duration: 0.6 }} className="mt-8 flex flex-wrap gap-3">
+                  {book.kindle && <a href={book.kindle} target="_blank" rel="noopener noreferrer" onClick={() => setPaused(true)} className="inline-flex items-center rounded-full bg-amber-300 px-6 py-3 text-sm font-semibold uppercase tracking-[0.2em] text-[#0b0709] hover:bg-amber-200">Buy on Kindle</a>}
                   <button onClick={() => { setPaused(true); setTrailer(true); }} className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold uppercase tracking-[0.2em] text-[#0b0709] hover:bg-amber-100"><Play className="h-4 w-4" /> Watch the trailer</button>
                 </motion.div>
               )}

@@ -9,7 +9,7 @@ import road from "@/assets/book/road.webp";
 import alone from "@/assets/book/alone.webp";
 import bricks from "@/assets/book/bricks.webp";
 import library from "@/assets/book/library.webp";
-import { book, bookOnSale } from "@/data/book";
+import { book, bookOnSale, bookWhere } from "@/data/book";
 import { Book3D } from "@/components/studio/Intro3D";
 
 /*
@@ -282,7 +282,7 @@ const EndCard = ({ onReplay, onClose }: { onReplay: () => void; onClose: () => v
         The Lonely Build · Aaron Prince
       </motion.p>
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 2, duration: 1 }} className="mt-8 flex flex-col items-center gap-4">
-        <p className="text-xs uppercase tracking-[0.35em] text-amber-200/90">{bookOnSale() ? "Available on Amazon and Kindle" : "Coming soon to Amazon and Kindle"}</p>
+        <p className="text-xs uppercase tracking-[0.35em] text-amber-200/90">{bookOnSale() ? `Out now ${bookWhere()}` : "Coming soon to Amazon and Kindle"}</p>
         <div className="flex flex-wrap justify-center gap-3">
           {book.kindle && <a href={book.kindle} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white px-6 py-2.5 text-sm font-bold text-black hover:bg-amber-100">Buy on Kindle</a>}
           {book.paperback && <a href={book.paperback} target="_blank" rel="noopener noreferrer" className="rounded-full border border-white/40 px-6 py-2.5 text-sm font-bold hover:bg-white/10">Buy the paperback</a>}

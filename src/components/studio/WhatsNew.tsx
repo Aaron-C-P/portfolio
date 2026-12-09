@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { Award, X } from "lucide-react";
+import { Award, BookOpen, X } from "lucide-react";
 import { AppTile, ResumeStudioIcon } from "@/components/studio/AppIcon";
+import { book } from "@/data/book";
 import { Spider } from "@/components/studio/Spider";
 
-const KEY = "whats-new-closed-v3";
+const KEY = "whats-new-closed-v4";
 const WEBBER_URL = "https://webber-beryl.vercel.app/";
 
 const CERTS = [
@@ -47,6 +48,19 @@ export const WhatsNew = () => {
         <span className="rounded-full bg-fuchsia-500 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-lg">2 new apps</span>
         <button onClick={dismiss} aria-label="Hide the new apps badge" className="rounded-full bg-panel/90 p-1 text-soft shadow hover:text-fg"><X className="h-3.5 w-3.5" /></button>
       </div>
+
+      {book.kindle && (
+        <motion.div animate={float} transition={T(0.4)}>
+          <a href={book.kindle} target="_blank" rel="noopener noreferrer" className={card}>
+            {ping("bg-amber-500")}
+            <AppTile tone="amber" size="h-12 w-12"><BookOpen className="h-7 w-7 text-white" /></AppTile>
+            <span className="leading-tight">
+              <span className="block text-base font-bold">My book is out</span>
+              <span className="block text-xs text-soft">Gentle Architect on Kindle</span>
+            </span>
+          </a>
+        </motion.div>
+      )}
 
       <motion.div animate={float} transition={T(0)}>
         <Link to="/resume-builder" className={card}>
