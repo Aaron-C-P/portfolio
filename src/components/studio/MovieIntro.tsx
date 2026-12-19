@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Pause, Play, X } from "lucide-react";
 import { Spider } from "@/components/studio/Spider";
 import coverFront from "@/assets/book/cover-front.webp";
+import heroPhoto from "@/assets/portfolio/aaron-hero.png";
 import { AppTile, ResumeStudioIcon } from "@/components/studio/AppIcon";
 import { brand, projects } from "@/data/studio";
 import { BOOK_IMAGES, BookOnStage, BookStage, BookTrailer, SoundButton } from "@/components/studio/BookTrailer";
@@ -123,6 +124,7 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
       if (s.bg) new Image().src = s.bg;
     });
     BOOK_IMAGES.forEach((src) => { new Image().src = src; });
+    new Image().src = heroPhoto;
     const t = setTimeout(() => setLoading(false), reduce ? 0 : LOADER_MS);
     return () => clearTimeout(t);
   }, [open, reduce]);
@@ -244,6 +246,16 @@ export const MovieIntro = ({ force }: { force: boolean }) => {
                     </motion.div>
                   ))}
                 </div>
+              )}
+
+              {sc.key === "book" && (
+                <motion.div initial={{ opacity: 0, x: reduce ? 0 : -12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: reduce ? 0 : 0.7, duration: 0.8, ease }} className="mt-6 flex items-center gap-4">
+                  <img src={heroPhoto} alt="Aaron Prince, author" className="h-16 w-16 rounded-full object-cover object-top ring-2 ring-amber-300/80 shadow-xl shadow-black/60 sm:h-20 sm:w-20" />
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.35em] text-white/60">Written by</p>
+                    <p style={SERIF} className="text-2xl italic text-white sm:text-3xl">Aaron Prince</p>
+                  </div>
+                </motion.div>
               )}
 
               {sc.key === "book" && (
