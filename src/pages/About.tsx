@@ -26,6 +26,8 @@ const certs = [
   "Introduction to Data Science, Simplilearn (2024)",
   "CompTIA Security+ 701, Infosec (2025)",
   "CompTIA A+ Core 1: exam prep complete (2026)",
+  "CompTIA Network+ (studying)",
+  "Udemy courses for CompTIA A+ and Network+ (studying)",
   "Cisco Networking Academy: CCNA Introduction to Networks (2026)",
   "Cisco Networking Academy: Getting Started with Cisco Packet Tracer (2024)",
   "Cisco CCNA certification (in progress)",

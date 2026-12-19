@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { ArrowUpRight } from "lucide-react";
 import { press } from "@/data/studio";
 import { Reveal, SectionHead, usePageTitle } from "@/components/studio/parts";
@@ -10,6 +11,16 @@ const Writing = () => {
       <SectionHead page eyebrow="Writing" title="Engineering is clearer when you can explain it." intro="A book, national newspaper pieces and a peer-reviewed international journal paper." />
       <Reveal className="mb-8">
         <BookShowcase />
+      </Reveal>
+      <Reveal className="mb-8">
+        <Link to="/writing/it-guide" className="block rounded-3xl border border-line bg-panel p-6 transition hover:border-violet-light/60">
+          <span className="font-hand text-2xl text-violet-light">Learning in public</span>
+          <h2 className="mt-1 text-xl font-semibold md:text-2xl">The IT basics I keep coming back to</h2>
+          <p className="mt-2 text-soft">PC parts, a troubleshooting method, why formatting is not the answer, laptops and UEFI, plus what I am studying now.</p>
+          <span className="mt-3 inline-flex items-center gap-1 text-sm text-fg">
+            Read the guide <ArrowUpRight className="h-4 w-4" />
+          </span>
+        </Link>
       </Reveal>
       <ul className="divide-y divide-line overflow-hidden rounded-3xl border border-line bg-panel">
         {press.map((w, i) => {

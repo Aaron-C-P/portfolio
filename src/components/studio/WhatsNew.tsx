@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { Award, BookOpen, X } from "lucide-react";
+import { Award, X } from "lucide-react";
 import { AppTile, ResumeStudioIcon } from "@/components/studio/AppIcon";
 import { book } from "@/data/book";
+import coverFront from "@/assets/book/cover-front.webp";
 import { Spider } from "@/components/studio/Spider";
 
 const KEY = "whats-new-closed-v4";
@@ -43,24 +44,11 @@ export const WhatsNew = () => {
     calm ? null : <span aria-hidden="true" className={`pointer-events-none absolute left-2 top-2 h-12 w-12 animate-ping rounded-[1.4rem] opacity-40 ${tone}`} />;
 
   return (
-    <div className="fixed bottom-5 left-3 z-40 flex max-w-[calc(100vw-6rem)] flex-col items-start gap-3 sm:left-5" aria-label="What’s new: two apps and new certificates">
+    <div className="fixed bottom-5 left-3 z-40 flex max-w-[calc(100vw-6rem)] flex-col items-start gap-3 sm:left-5" aria-label="What’s new: two apps, new certificates and my book">
       <div className="flex items-center gap-2 pl-1">
         <span className="rounded-full bg-fuchsia-500 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-lg">2 new apps</span>
         <button onClick={dismiss} aria-label="Hide the new apps badge" className="rounded-full bg-panel/90 p-1 text-soft shadow hover:text-fg"><X className="h-3.5 w-3.5" /></button>
       </div>
-
-      {book.kindle && (
-        <motion.div animate={float} transition={T(0.4)}>
-          <a href={book.kindle} target="_blank" rel="noopener noreferrer" className={card}>
-            {ping("bg-amber-500")}
-            <AppTile tone="amber" size="h-12 w-12"><BookOpen className="h-7 w-7 text-white" /></AppTile>
-            <span className="leading-tight">
-              <span className="block text-base font-bold">My book is out</span>
-              <span className="block text-xs text-soft">Gentle Architect on Kindle</span>
-            </span>
-          </a>
-        </motion.div>
-      )}
 
       <motion.div animate={float} transition={T(0)}>
         <Link to="/resume-builder" className={card}>
@@ -92,6 +80,21 @@ export const WhatsNew = () => {
           ))}
         </div>
       </motion.div>
+
+      {book.kindle && (
+        <div className="flex flex-col items-start gap-2" role="group" aria-label="My new book">
+          <span className="ml-1 rounded-full bg-amber-500 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-black shadow-lg">New book</span>
+          <motion.div animate={float} transition={T(0.4)}>
+            <a href={book.kindle} target="_blank" rel="noopener noreferrer" className={card}>
+              <img src={coverFront} alt="" className="h-16 w-11 rounded-[3px] object-cover shadow-lg" />
+              <span className="leading-tight">
+                <span className="block text-base font-bold">Gentle Architect</span>
+                <span className="block text-xs text-soft">Out now · Buy on Kindle</span>
+              </span>
+            </a>
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 };

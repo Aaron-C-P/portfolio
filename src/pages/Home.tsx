@@ -12,6 +12,8 @@ import { SeasonalBackdrop } from "@/components/studio/SeasonalBackdrop";
 import { AdminStrip } from "@/components/studio/AdminStrip";
 import { HomeDoors } from "@/components/studio/HomeDoors";
 import { ServicesShowcase } from "@/components/studio/ServicesShowcase";
+import { book } from "@/data/book";
+import coverFront from "@/assets/book/cover-front.webp";
 import { BookShowcase } from "@/components/studio/BookCover";
 import { Testimonials } from "@/components/studio/Testimonials";
 import { Montage } from "@/components/studio/Montage";
@@ -218,6 +220,21 @@ const Home = () => {
         </div>
         <p className="mt-3 text-right"><ReplayIntro onReplay={() => setPlays((n) => n + 1)} /></p>
       </section>
+
+      {book.kindle && (
+        <section aria-labelledby="new-book" className="mx-auto max-w-6xl px-5 pt-4">
+          <h2 id="new-book" className="font-hand text-3xl text-violet-light">New book</h2>
+          <a href={book.kindle} target="_blank" rel="noopener noreferrer" className="group mt-3 flex flex-col items-start gap-6 rounded-3xl border border-amber-300/40 bg-gradient-to-br from-amber-300/15 via-panel to-panel p-6 transition hover:border-amber-300 sm:flex-row sm:items-center md:p-7">
+            <img src={coverFront} alt="Front cover of Gentle Architect: The Lonely Build" className="w-28 shrink-0 rounded-[3px] shadow-2xl shadow-black/60 transition group-hover:-rotate-2" />
+            <span className="flex flex-col">
+              <span className="block text-xs font-semibold uppercase tracking-widest text-amber-600">Out now · Amazon Kindle</span>
+              <span className="block text-2xl font-bold">Gentle Architect: The Lonely Build</span>
+              <span className="mt-2 block text-soft">My memoir about becoming the architect of your own life.</span>
+              <span className="btn-primary mt-4 self-start">Buy on Kindle <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></span>
+            </span>
+          </a>
+        </section>
+      )}
 
       <HomeDoors />
 

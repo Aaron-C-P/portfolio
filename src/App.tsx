@@ -11,6 +11,7 @@ import Journey from "@/pages/Journey";
 import Services from "@/pages/Services";
 import About from "@/pages/About";
 import Writing from "@/pages/Writing";
+import ITGuide from "@/pages/ITGuide";
 import Contact from "@/pages/Contact";
 import Ask from "@/pages/Ask";
 import AssignmentHelp from "@/pages/AssignmentHelp";
@@ -47,6 +48,7 @@ const App = () => (
         <Route path="/services" element={<Services />} />
         <Route path="/about" element={<About />} />
         <Route path="/writing" element={<Writing />} />
+        <Route path="/writing/it-guide" element={<ITGuide />} />
         <Route path="/feed" element={<Feed />} />
         <Route path="/resume" element={<Resume />} />
         <Route path="/skills" element={<Skills />} />
