@@ -18,6 +18,7 @@ import AssignmentHelp from "@/pages/AssignmentHelp";
 import Card from "@/pages/Card";
 import Pay from "@/pages/Pay";
 import Book from "@/pages/Book";
+import Read from "@/pages/Read";
 import Ad from "@/pages/Ad";
 import Intro from "@/pages/Intro";
 import ResumeStudio from "@/pages/ResumeStudio";
@@ -40,6 +41,7 @@ const NotFound = () => {
 const App = () => (
   <BrowserRouter>
     <Routes>
+      <Route path="/read" element={<Read />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/work" element={<Work />} />
