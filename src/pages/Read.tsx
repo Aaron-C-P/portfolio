@@ -4,13 +4,14 @@ import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 import { usePageTitle } from "@/components/studio/parts";
 import { book } from "@/data/book";
 
-/** Flip book of Gentle Architect. The preface is free to read; the pages in /public/read are otherwise encrypted with a password. */
+/** Flip book of Gentle Architect. Everything up to the end of chapter 1 is free to read; the pages in /public/read are otherwise encrypted with a password. */
 
 const TOTAL = 89;
 const RATIO = 2 / 3; // 6 x 9 inch print page
 const STORE = "gentle-architect-page";
 const SESSION = "gentle-architect-key";
-const PREVIEW = [1, 7, 8]; // cover and preface; keep in step with scripts/book/encrypt-pages.mjs
+// Cover, then preface to the end of chapter 1; keep in step with scripts/book/encrypt-pages.mjs.
+const PREVIEW = [1, ...Array.from({ length: 17 }, (_, i) => i + 7)];
 const ALL = Array.from({ length: TOTAL }, (_, i) => i + 1);
 const PREVIEW_URLS: Record<number, string> = Object.fromEntries(
   PREVIEW.map((n) => [n, `/read/preview-${String(n).padStart(3, "0")}.webp`]),
@@ -151,6 +152,7 @@ const Read = () => {
   usePageTitle("Read Gentle Architect");
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [password, setPassword] = useState("");
+  const [asking, setAsking] = useState(false);
   const [status, setStatus] = useState<"" | "busy" | "wrong" | "failed">("");
   // "page" counts through the pages on offer: the preview when locked, the whole book when unlocked.
   const [page, setPage] = useState(1);
@@ -175,10 +177,10 @@ const Read = () => {
     [spread, lastTurn],
   );
 
-  // Open where the reader left off, or just after the preface.
+  // Open where the reader left off, or just after the free sample.
   const enter = useCallback((k: CryptoKey) => {
     const saved = Number(localStorage.getItem(STORE));
-    setPage(saved > PREVIEW[PREVIEW.length - 1] && saved <= TOTAL ? saved : 10);
+    setPage(saved > PREVIEW[PREVIEW.length - 1] && saved <= TOTAL ? saved : 24);
     setKey(k);
     setStatus("");
     setPassword("");
@@ -250,30 +252,28 @@ const Read = () => {
   const button = "xmas-round";
 
   return (
-    <div ref={shell} className="xmas flex h-[100dvh] flex-col gap-3 overflow-hidden px-3 pb-3 pt-6">
+    <div ref={shell} className="xmas flex h-[100dvh] flex-col gap-1.5 overflow-hidden px-1 pb-1.5 pt-5 sm:px-2">
       <Decor />
       <header className="flex items-center justify-between gap-3">
         <Link to="/book" className="xmas-title xmas-rise truncate text-sm sm:text-base">
           🎄 Gentle Architect <span className="xmas-soft hidden text-sm font-normal sm:inline">· Aaron Prince</span>
         </Link>
         <div className="flex items-center gap-2">
-          {key && (
-            <select
-              aria-label="Jump to chapter"
-              value={chapter[1]}
-              onChange={(e) => {
-                setPage(Number(e.target.value));
-                e.target.blur();
-              }}
-              className="xmas-field max-w-[8.5rem] sm:max-w-[11rem] px-3 py-1.5 text-sm"
-            >
-              {CONTENTS.map(([name, p]) => (
-                <option key={p} value={p}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          )}
+          <select
+            aria-label="Jump to chapter"
+            value={chapter[1]}
+            onChange={(e) => {
+              setPage(list.indexOf(Number(e.target.value)) + 1);
+              e.target.blur();
+            }}
+            className="xmas-field max-w-[8.5rem] sm:max-w-[11rem] px-3 py-1 text-sm"
+          >
+            {CONTENTS.filter(([, p]) => list.includes(p)).map(([name, p]) => (
+              <option key={p} value={p}>
+                {name}
+              </option>
+            ))}
+          </select>
           {document.fullscreenEnabled && (
             <button
               type="button"
@@ -357,7 +357,7 @@ const Read = () => {
         )}
       </main>
 
-      <footer className="xmas-rise xmas-last mx-auto flex w-full max-w-2xl flex-col gap-3">
+      <footer className="xmas-rise xmas-last mx-auto flex w-full max-w-3xl flex-col gap-1.5">
         <div className="flex items-center gap-3">
           <button type="button" aria-label="Previous page" onClick={() => go(turned - 1)} disabled={turned === 0} className={button}>
             <ChevronLeft className="h-5 w-5" />
@@ -371,17 +371,21 @@ const Read = () => {
             onChange={(e) => setPage(Number(e.target.value))}
             className="min-w-0 flex-1 accent-[#8e2a26]"
           />
-          <p className="xmas-soft w-20 text-center text-sm tabular-nums" aria-live="polite">
-            {key ? `${visible.join("–")} / ${TOTAL}` : visible[0] === 1 && visible.length === 1 ? "Cover" : "Preface"}
+          <p className="xmas-soft min-w-[3.5rem] text-center text-sm tabular-nums" aria-live="polite">
+            {visible[0] === 1 && visible.length === 1 ? "Cover" : `${visible.join("–")} / ${TOTAL}`}
           </p>
           <button type="button" aria-label="Next page" onClick={() => go(turned + 1)} disabled={turned === lastTurn} className={button}>
             <ChevronRight className="h-5 w-5" />
           </button>
+          {!key && (
+            <button type="button" aria-expanded={asking} onClick={() => setAsking((a) => !a)} aria-label="Open the full book" className="xmas-btn whitespace-nowrap !px-3 text-sm sm:!px-5">
+              🎁<span className="hidden sm:inline"> Full book</span>
+            </button>
+          )}
         </div>
-        {!key && (
+        {!key && (asking || page === total) && (
           <form onSubmit={submit} className="xmas-card mx-auto flex w-full max-w-md flex-col items-center gap-2 text-center">
-            <p className="xmas-title text-base">🎁 Unwrap the whole book</p>
-            <p className="xmas-soft text-sm">You are reading the preface. Enter the password to open the rest.</p>
+            <p className="xmas-soft text-sm">Free up to the end of chapter 1. Enter the password to open the rest.</p>
             <div className={`flex w-full max-w-sm gap-2 ${status === "wrong" ? "xmas-shake" : ""}`}>
               <input
                 type="password"
