@@ -232,7 +232,8 @@ const Read = () => {
 
   const wanted = Array.from({ length: 9 }, (_, i) => page - 3 + i).filter((n) => n >= 1 && n <= TOTAL);
   const { urls: opened, error, retry } = usePages(key, wanted, lock);
-  const urls = key ? opened : PREVIEW_URLS;
+  // The free pages are served as they are, so a correction to one does not need the book encrypting again.
+  const urls = key ? { ...opened, ...PREVIEW_URLS } : PREVIEW_URLS;
 
   useEffect(() => {
     if (key) localStorage.setItem(STORE, String(page));
