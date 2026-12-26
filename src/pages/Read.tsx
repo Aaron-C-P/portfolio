@@ -117,8 +117,33 @@ const Face = ({ n, url, back }: { n?: number; url?: string; back?: boolean }) =>
     {n && url ? (
       <img src={url} alt={`Page ${n} of Gentle Architect`} draggable={false} className="h-full w-full object-contain" />
     ) : n ? (
-      <span className="flex h-full items-center justify-center text-sm text-neutral-400">Loading page {n}…</span>
+      <span className="flex h-full items-center justify-center text-sm text-neutral-500">Loading page {n}…</span>
     ) : null}
+  </div>
+);
+
+// Fixed positions, so the snow does not jump about when the page re-renders.
+const FLAKES = Array.from({ length: 36 }, (_, i) => ({
+  left: `${(i * 37) % 100}%`,
+  size: 3 + (i % 4) * 1.5,
+  time: `${9 + (i % 7) * 1.7}s`,
+  delay: `${-(i * 1.3)}s`,
+}));
+
+const Decor = () => (
+  <div className="xmas-decor" aria-hidden="true">
+    {FLAKES.map((f, i) => (
+      <span
+        key={i}
+        className="xmas-flake"
+        style={{ left: f.left, width: f.size, height: f.size, animationDuration: f.time, animationDelay: f.delay }}
+      />
+    ))}
+    <div className="xmas-lights">
+      {Array.from({ length: 18 }, (_, i) => (
+        <i key={i} />
+      ))}
+    </div>
   </div>
 );
 
@@ -192,6 +217,14 @@ const Read = () => {
   }, [key, page]);
 
   useEffect(() => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "/christmas.css";
+    document.head.appendChild(css);
+    return () => css.remove();
+  }, []);
+
+  useEffect(() => {
     const robots = document.createElement("meta");
     robots.name = "robots";
     robots.content = "noindex, nofollow";
@@ -214,13 +247,14 @@ const Read = () => {
   const chapter = [...CONTENTS].reverse().find(([, p]) => p <= visible[visible.length - 1]) ?? CONTENTS[0];
   // Centre a closed book (cover or back cover) instead of leaving it off to one side.
   const shift = !spread ? 0 : turned === 0 ? -pageW / 2 : visible.length === 1 ? pageW / 2 : 0;
-  const button = "rounded-full border border-line p-2 text-violet-light transition hover:border-violet-light disabled:opacity-40";
+  const button = "xmas-round";
 
   return (
-    <div ref={shell} className="flex h-[100dvh] flex-col gap-3 overflow-hidden bg-neutral-950 px-3 py-3 text-neutral-100">
+    <div ref={shell} className="xmas flex h-[100dvh] flex-col gap-3 overflow-hidden px-3 pb-3 pt-6">
+      <Decor />
       <header className="flex items-center justify-between gap-3">
-        <Link to="/book" className="truncate text-sm font-semibold">
-          Gentle Architect <span className="font-normal text-soft">· Aaron Prince</span>
+        <Link to="/book" className="xmas-title xmas-rise truncate text-sm sm:text-base">
+          🎄 Gentle Architect <span className="xmas-soft hidden text-sm font-normal sm:inline">· Aaron Prince</span>
         </Link>
         <div className="flex items-center gap-2">
           {key && (
@@ -231,7 +265,7 @@ const Read = () => {
                 setPage(Number(e.target.value));
                 e.target.blur();
               }}
-              className="max-w-[11rem] rounded-full border border-line bg-neutral-900 px-3 py-1.5 text-sm"
+              className="xmas-field max-w-[8.5rem] sm:max-w-[11rem] px-3 py-1.5 text-sm"
             >
               {CONTENTS.map(([name, p]) => (
                 <option key={p} value={p}>
@@ -263,6 +297,7 @@ const Read = () => {
           touch.current = null;
         }}
       >
+          <div key={key ? "open" : "preview"} className="xmas-rise xmas-later">
           <div
             className="relative shrink-0"
             style={{
@@ -314,14 +349,15 @@ const Read = () => {
               className="absolute inset-y-0 right-0 z-[200] w-2/3 cursor-e-resize"
             />
           </div>
+          </div>
         {error && (
-          <button type="button" onClick={retry} className="btn-primary absolute bottom-3 z-[300]">
+          <button type="button" onClick={retry} className="xmas-btn absolute bottom-3 z-[300]">
             A page did not load. Try again
           </button>
         )}
       </main>
 
-      <footer className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+      <footer className="xmas-rise xmas-last mx-auto flex w-full max-w-2xl flex-col gap-3">
         <div className="flex items-center gap-3">
           <button type="button" aria-label="Previous page" onClick={() => go(turned - 1)} disabled={turned === 0} className={button}>
             <ChevronLeft className="h-5 w-5" />
@@ -333,9 +369,9 @@ const Read = () => {
             max={total}
             value={page}
             onChange={(e) => setPage(Number(e.target.value))}
-            className="min-w-0 flex-1 accent-violet-500"
+            className="min-w-0 flex-1 accent-[#8e2a26]"
           />
-          <p className="w-20 text-center text-sm tabular-nums text-soft" aria-live="polite">
+          <p className="xmas-soft w-20 text-center text-sm tabular-nums" aria-live="polite">
             {key ? `${visible.join("–")} / ${TOTAL}` : visible[0] === 1 && visible.length === 1 ? "Cover" : "Preface"}
           </p>
           <button type="button" aria-label="Next page" onClick={() => go(turned + 1)} disabled={turned === lastTurn} className={button}>
@@ -343,9 +379,10 @@ const Read = () => {
           </button>
         </div>
         {!key && (
-          <form onSubmit={submit} className="flex flex-col items-center gap-2 text-center">
-            <p className="text-sm text-soft">You are reading the preface. Enter the password for the whole book.</p>
-            <div className="flex w-full max-w-sm gap-2">
+          <form onSubmit={submit} className="xmas-card mx-auto flex w-full max-w-md flex-col items-center gap-2 text-center">
+            <p className="xmas-title text-base">🎁 Unwrap the whole book</p>
+            <p className="xmas-soft text-sm">You are reading the preface. Enter the password to open the rest.</p>
+            <div className={`flex w-full max-w-sm gap-2 ${status === "wrong" ? "xmas-shake" : ""}`}>
               <input
                 type="password"
                 aria-label="Password"
@@ -357,17 +394,17 @@ const Read = () => {
                   setPassword(e.target.value);
                   setStatus("");
                 }}
-                className="min-w-0 flex-1 rounded-full border border-line bg-neutral-900 px-4 py-2 text-base"
+                className="xmas-field min-w-0 flex-1 px-4 py-2 text-base"
               />
-              <button type="submit" disabled={status === "busy"} className="btn-primary">
+              <button type="submit" disabled={status === "busy"} className="xmas-btn">
                 {status === "busy" ? "Unlocking…" : "Unlock"}
               </button>
             </div>
             <p className="text-sm" role="status">
-              {status === "wrong" && <span className="text-red-400">That password is not right. </span>}
-              {status === "failed" && <span className="text-red-400">Could not reach the book. Try again. </span>}
+              {status === "wrong" && <span className="font-semibold text-[#8e2a26]">That password is not right. </span>}
+              {status === "failed" && <span className="font-semibold text-[#8e2a26]">Could not reach the book. Try again. </span>}
               {book.kindle && (
-                <a href="/buy" className="text-violet-light underline">
+                <a href="/buy" className="xmas-link">
                   Get it on Kindle
                 </a>
               )}

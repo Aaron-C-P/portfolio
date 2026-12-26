@@ -1,0 +1,80 @@
+/* Christmas look in the colours of the Gentle Architect cover. Used by /read and /buy. */
+.xmas {
+  --paper: #e2d9c8;
+  --ink: #17233b;
+  --berry: #8e2a26;
+  --pine: #1f5138;
+  --gold: #b8862b;
+  position: relative;
+  isolation: isolate;
+  color: var(--ink);
+  background: radial-gradient(120% 80% at 50% 0%, #f6f0e2 0%, var(--paper) 55%, #d3c7b0 100%);
+}
+
+/* Falling snow and the string of lights sit behind the book and never catch taps. */
+.xmas-decor { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.xmas-flake {
+  position: absolute; top: -5%; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 4px 1px rgba(95, 120, 160, 0.35);
+  animation: xmas-fall linear infinite;
+}
+@keyframes xmas-fall {
+  from { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(22px, 52vh, 0); }
+  to { transform: translate3d(-8px, 110vh, 0); }
+}
+.xmas-lights {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-around;
+  border-top: 2px solid var(--pine);
+}
+.xmas-lights i {
+  width: 8px; height: 12px; margin-top: -1px; border-radius: 40% 40% 50% 50%;
+  background: var(--c); color: var(--c); box-shadow: 0 0 9px 2px currentColor;
+  animation: xmas-twinkle 1.8s ease-in-out infinite;
+}
+.xmas-lights i:nth-child(4n + 1) { --c: #c0342b; }
+.xmas-lights i:nth-child(4n + 2) { --c: #2f7d4f; animation-delay: 0.45s; }
+.xmas-lights i:nth-child(4n + 3) { --c: #d99a1e; animation-delay: 0.9s; }
+.xmas-lights i:nth-child(4n) { --c: #2b5c9e; animation-delay: 1.35s; }
+@keyframes xmas-twinkle { 50% { opacity: 0.35; box-shadow: 0 0 2px 0 currentColor; } }
+
+/* Entrances */
+.xmas-rise { animation: xmas-rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.xmas-later { animation-delay: 0.2s; }
+.xmas-last { animation-delay: 0.4s; }
+@keyframes xmas-rise { from { opacity: 0; transform: translateY(22px) scale(0.97); } }
+.xmas-shake { animation: xmas-shake 0.45s ease; }
+@keyframes xmas-shake { 25% { transform: translateX(-8px); } 50% { transform: translateX(7px); } 75% { transform: translateX(-4px); } }
+
+/* Controls */
+.xmas-title { font-family: Georgia, "Times New Roman", serif; font-weight: 700; color: var(--ink); }
+.xmas-soft { color: #55586a; }
+.xmas-card {
+  border: 1px solid rgba(184, 134, 43, 0.55); border-radius: 18px; padding: 12px 14px;
+  background: rgba(255, 251, 242, 0.82); box-shadow: 0 10px 28px rgba(60, 45, 20, 0.14);
+}
+.xmas-field {
+  border: 1px solid rgba(23, 35, 59, 0.28); border-radius: 999px; background: #fffdf8; color: var(--ink);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.xmas-field:focus { outline: none; border-color: var(--pine); box-shadow: 0 0 0 3px rgba(31, 81, 56, 0.2); }
+.xmas-btn {
+  display: inline-block; border: 0; border-radius: 999px; padding: 10px 22px; cursor: pointer;
+  background: linear-gradient(135deg, #a9352f, var(--berry) 60%, #6f1d1b); color: #fff8ea;
+  font-weight: 700; text-decoration: none; box-shadow: 0 6px 16px rgba(142, 42, 38, 0.32);
+  transition: transform 0.2s, box-shadow 0.2s, filter 0.2s;
+}
+.xmas-btn:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 10px 22px rgba(142, 42, 38, 0.4); }
+.xmas-btn:active { transform: translateY(0); }
+.xmas-btn:disabled { opacity: 0.7; cursor: wait; }
+.xmas-round {
+  border: 1px solid rgba(31, 81, 56, 0.45); border-radius: 999px; padding: 8px; color: var(--pine);
+  background: rgba(255, 251, 242, 0.75); transition: background 0.2s, color 0.2s, transform 0.2s;
+}
+.xmas-round:hover:not(:disabled) { background: var(--pine); color: #fff8ea; transform: scale(1.08); }
+.xmas-round:disabled { opacity: 0.35; }
+.xmas-link { color: var(--berry); text-decoration: underline; font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas *, .xmas { animation: none !important; transition: none !important; }
+}
