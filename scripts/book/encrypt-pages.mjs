@@ -1,17 +1,24 @@
-// Turns page images (page-001.webp …) into the encrypted files the /read flip book loads.
-// Usage: node scripts/book/encrypt-pages.mjs <folder with the .webp pages> [existing key]
-// The key is printed once and is never stored in the repository: it is the part after # in the reading link.
-import { randomBytes, webcrypto } from "node:crypto";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+// Turns page images (page-001.webp …) into the files the /read flip book loads.
+// Usage: set BOOK_PASSWORD, then node scripts/book/encrypt-pages.mjs <folder with the .webp pages>
+// The preview pages are copied as they are. Every page is also encrypted with a key derived from the
+// password, which is never stored in the repository.
+import { pbkdf2Sync, randomBytes, webcrypto } from "node:crypto";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const [, , from, given] = process.argv;
-if (!from) throw new Error("Give the folder that holds the page images.");
+const PREVIEW = [1, 7, 8]; // cover and preface; keep in step with src/pages/Read.tsx
+const ITERATIONS = 600_000;
 
-const raw = given ? Buffer.from(given, "base64url") : randomBytes(16);
+const from = process.argv[2];
+const password = process.env.BOOK_PASSWORD;
+if (!from || !password) throw new Error("Give the folder that holds the page images and set BOOK_PASSWORD.");
+
+const salt = randomBytes(16);
+const raw = pbkdf2Sync(password, salt, ITERATIONS, 32, "sha256");
 const key = await webcrypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
 const out = new URL("../../public/read/", import.meta.url);
 await mkdir(out, { recursive: true });
+await writeFile(new URL("lock.json", out), JSON.stringify({ salt: salt.toString("base64"), iterations: ITERATIONS }));
 
 const files = (await readdir(from)).filter((f) => /^page-\d{3}\.webp$/.test(f)).sort();
 for (const file of files) {
@@ -19,4 +26,8 @@ for (const file of files) {
   const sealed = await webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, key, await readFile(join(from, file)));
   await writeFile(new URL(file.replace(".webp", ".bin"), out), Buffer.concat([iv, Buffer.from(sealed)]));
 }
-console.log(`${files.length} pages encrypted\nkey: ${raw.toString("base64url")}`);
+for (const n of PREVIEW) {
+  const id = String(n).padStart(3, "0");
+  await copyFile(join(from, `page-${id}.webp`), new URL(`preview-${id}.webp`, out));
+}
+console.log(`${files.length} pages encrypted, ${PREVIEW.length} preview pages copied`);

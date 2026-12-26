@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 import { usePageTitle } from "@/components/studio/parts";
 import { book } from "@/data/book";
 
-/** Private flip book of Gentle Architect. The pages in /public/read are encrypted; the key travels after # in the link. */
+/** Flip book of Gentle Architect. The preface is free to read; the pages in /public/read are otherwise encrypted with a password. */
 
 const TOTAL = 89;
 const RATIO = 2 / 3; // 6 x 9 inch print page
 const STORE = "gentle-architect-page";
+const SESSION = "gentle-architect-key";
+const PREVIEW = [1, 7, 8]; // cover and preface; keep in step with scripts/book/encrypt-pages.mjs
+const ALL = Array.from({ length: TOTAL }, (_, i) => i + 1);
+const PREVIEW_URLS: Record<number, string> = Object.fromEntries(
+  PREVIEW.map((n) => [n, `/read/preview-${String(n).padStart(3, "0")}.webp`]),
+);
 
 const CONTENTS: [string, number][] = [
   ["Cover", 1], ["Contents", 5], ["Preface", 7], ["0 · The Gentle Architect", 11], ["1 · The Soil of Your Life", 19],
@@ -18,44 +24,70 @@ const CONTENTS: [string, number][] = [
   ["12 · The Library", 78], ["13 · The Hearth", 82], ["Conclusion", 87], ["About the Author", 89],
 ];
 
-const fromBase64Url = (s: string) =>
-  Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const pageFile = (n: number) => `/read/page-${String(n).padStart(3, "0")}.bin`;
+
+const importKey = (raw: Uint8Array<ArrayBuffer>) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+const open = (key: CryptoKey, data: ArrayBuffer) =>
+  crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
+
+const download = async (path: string) => {
+  const res = await fetch(path, { cache: "no-cache" });
+  if (!res.ok) throw new Error(String(res.status));
+  return res;
+};
+
+/** Turns the password into the book's key. Returns null when the password is wrong. */
+async function unlock(password: string) {
+  const { salt, iterations } = await (await download("/read/lock.json")).json();
+  const first = await (await download(pageFile(1))).arrayBuffer();
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const raw = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: fromBase64(salt), iterations }, base, 256),
+  );
+  const key = await importKey(raw);
+  try {
+    await open(key, first);
+  } catch {
+    return null;
+  }
+  sessionStorage.setItem(SESSION, toBase64(raw));
+  return key;
+}
 
 /** Fetches and unlocks the pages asked for, keeping them as object URLs. */
-function usePages(secret: string, wanted: number[]) {
+function usePages(key: CryptoKey | null, wanted: number[], onStale: () => void) {
   const [urls, setUrls] = useState<Record<number, string>>({});
-  const [error, setError] = useState<"" | "link" | "network">("");
+  const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const loading = useRef(new Set<number>());
 
   useEffect(() => {
-    if (!secret) return;
+    if (!key) return;
     wanted.forEach(async (n) => {
       if (loading.current.has(n)) return;
       loading.current.add(n);
       let data: ArrayBuffer;
       try {
-        const res = await fetch(`/read/page-${String(n).padStart(3, "0")}.bin`);
-        if (!res.ok) throw new Error(String(res.status));
-        data = await res.arrayBuffer();
+        data = await (await download(pageFile(n))).arrayBuffer();
       } catch {
         loading.current.delete(n);
-        setError("network");
+        setError(true);
         return;
       }
       try {
-        const key = await crypto.subtle.importKey("raw", fromBase64Url(secret), "AES-GCM", false, ["decrypt"]);
-        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
-        const url = URL.createObjectURL(new Blob([plain], { type: "image/webp" }));
+        const url = URL.createObjectURL(new Blob([await open(key, data)], { type: "image/webp" }));
         setUrls((u) => ({ ...u, [n]: url }));
       } catch {
-        setError("link");
+        loading.current.delete(n);
+        onStale(); // the remembered key no longer fits the pages
       }
     });
-  }, [secret, wanted.join(), attempt]);
+  }, [key, wanted.join(), attempt]);
 
   const retry = () => {
-    setError("");
+    setError(false);
     setAttempt((a) => a + 1);
   };
   return { urls, error, retry };
@@ -77,14 +109,14 @@ function useFit() {
   return { ref, spread, pageW, pageH: Math.floor(pageW / RATIO) };
 }
 
-const Face = ({ n, url, back }: { n: number; url?: string; back?: boolean }) => (
+const Face = ({ n, url, back }: { n?: number; url?: string; back?: boolean }) => (
   <div
     className="absolute inset-0 overflow-hidden bg-white"
     style={{ backfaceVisibility: "hidden", transform: back ? "rotateY(180deg)" : undefined }}
   >
-    {n >= 1 && n <= TOTAL && url ? (
+    {n && url ? (
       <img src={url} alt={`Page ${n} of Gentle Architect`} draggable={false} className="h-full w-full object-contain" />
-    ) : n >= 1 && n <= TOTAL ? (
+    ) : n ? (
       <span className="flex h-full items-center justify-center text-sm text-neutral-400">Loading page {n}…</span>
     ) : null}
   </div>
@@ -92,21 +124,23 @@ const Face = ({ n, url, back }: { n: number; url?: string; back?: boolean }) => 
 
 const Read = () => {
   usePageTitle("Read Gentle Architect");
-  const secret = useLocation().hash.slice(1);
-  const [page, setPage] = useState(() => {
-    const saved = Number(localStorage.getItem(STORE));
-    return saved >= 1 && saved <= TOTAL ? saved : 1;
-  });
+  const [key, setKey] = useState<CryptoKey | null>(null);
+  const [password, setPassword] = useState("");
+  const [status, setStatus] = useState<"" | "busy" | "wrong" | "failed">("");
+  // "page" counts through the pages on offer: the preview when locked, the whole book when unlocked.
+  const [page, setPage] = useState(1);
+  const list = key ? ALL : PREVIEW;
+  const total = list.length;
   const { ref, spread, pageW, pageH } = useFit();
   const shell = useRef<HTMLDivElement>(null);
   const touch = useRef<number | null>(null);
 
   // A "leaf" is one sheet of paper. In a spread it carries two pages; on a narrow screen, one.
   const per = spread ? 2 : 1;
-  const leaves = Math.ceil(TOTAL / per);
-  const lastTurn = spread ? Math.floor(TOTAL / 2) : TOTAL - 1;
+  const leaves = Math.ceil(total / per);
+  const lastTurn = spread ? Math.floor(total / 2) : total - 1;
   const turned = spread ? Math.floor(page / 2) : page - 1;
-  const visible = spread ? [turned * 2, turned * 2 + 1].filter((n) => n >= 1 && n <= TOTAL) : [page];
+  const visible = (spread ? [turned * 2, turned * 2 + 1].filter((i) => i >= 1 && i <= total) : [page]).map((i) => list[i - 1]);
 
   const go = useCallback(
     (t: number) => {
@@ -116,10 +150,46 @@ const Read = () => {
     [spread, lastTurn],
   );
 
-  const wanted = Array.from({ length: 9 }, (_, i) => page - 3 + i).filter((n) => n >= 1 && n <= TOTAL);
-  const { urls, error, retry } = usePages(secret, wanted);
+  // Open where the reader left off, or just after the preface.
+  const enter = useCallback((k: CryptoKey) => {
+    const saved = Number(localStorage.getItem(STORE));
+    setPage(saved > PREVIEW[PREVIEW.length - 1] && saved <= TOTAL ? saved : 10);
+    setKey(k);
+    setStatus("");
+    setPassword("");
+  }, []);
 
-  useEffect(() => localStorage.setItem(STORE, String(page)), [page]);
+  const lock = useCallback(() => {
+    sessionStorage.removeItem(SESSION);
+    setKey(null);
+    setPage(1);
+  }, []);
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem(SESSION);
+    if (saved) importKey(fromBase64(saved)).then(enter, lock);
+  }, [enter, lock]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!password.trim() || status === "busy") return;
+    setStatus("busy");
+    try {
+      const k = await unlock(password.trim());
+      if (k) enter(k);
+      else setStatus("wrong");
+    } catch {
+      setStatus("failed");
+    }
+  };
+
+  const wanted = Array.from({ length: 9 }, (_, i) => page - 3 + i).filter((n) => n >= 1 && n <= TOTAL);
+  const { urls: opened, error, retry } = usePages(key, wanted, lock);
+  const urls = key ? opened : PREVIEW_URLS;
+
+  useEffect(() => {
+    if (key) localStorage.setItem(STORE, String(page));
+  }, [key, page]);
 
   useEffect(() => {
     const robots = document.createElement("meta");
@@ -141,8 +211,7 @@ const Read = () => {
     return () => window.removeEventListener("keydown", key);
   }, [go, turned]);
 
-  const locked = !secret || error === "link";
-  const chapter = [...CONTENTS].reverse().find(([, p]) => p <= visible[visible.length - 1])!;
+  const chapter = [...CONTENTS].reverse().find(([, p]) => p <= visible[visible.length - 1]) ?? CONTENTS[0];
   // Centre a closed book (cover or back cover) instead of leaving it off to one side.
   const shift = !spread ? 0 : turned === 0 ? -pageW / 2 : visible.length === 1 ? pageW / 2 : 0;
   const button = "rounded-full border border-line p-2 text-violet-light transition hover:border-violet-light disabled:opacity-40";
@@ -153,8 +222,8 @@ const Read = () => {
         <Link to="/book" className="truncate text-sm font-semibold">
           Gentle Architect <span className="font-normal text-soft">· Aaron Prince</span>
         </Link>
-        {!locked && (
-          <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
+          {key && (
             <select
               aria-label="Jump to chapter"
               value={chapter[1]}
@@ -170,18 +239,18 @@ const Read = () => {
                 </option>
               ))}
             </select>
-            {document.fullscreenEnabled && (
-              <button
-                type="button"
-                aria-label="Full screen"
-                onClick={() => (document.fullscreenElement ? document.exitFullscreen() : shell.current?.requestFullscreen())}
-                className={button}
-              >
-                <Maximize2 className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-        )}
+          )}
+          {document.fullscreenEnabled && (
+            <button
+              type="button"
+              aria-label="Full screen"
+              onClick={() => (document.fullscreenElement ? document.exitFullscreen() : shell.current?.requestFullscreen())}
+              className={button}
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </header>
 
       <main
@@ -194,19 +263,6 @@ const Read = () => {
           touch.current = null;
         }}
       >
-        {locked ? (
-          <div className="max-w-sm text-center">
-            <h1 className="text-2xl font-bold">This copy is by invitation</h1>
-            <p className="mt-3 text-soft">
-              {secret ? "That reading link is not complete." : "You need the full reading link from Aaron to open the book."}
-            </p>
-            {book.kindle && (
-              <a href={book.kindle} target="_blank" rel="noreferrer" className="btn-primary mt-6 inline-flex">
-                Get it on Kindle
-              </a>
-            )}
-          </div>
-        ) : (
           <div
             className="relative shrink-0"
             style={{
@@ -221,8 +277,8 @@ const Read = () => {
               .filter((i) => i >= turned - 2 && i <= turned + 1)
               .map((i) => {
                 const flipped = i < turned;
-                const front = spread ? i * 2 + 1 : i + 1;
-                const back = spread ? i * 2 + 2 : 0;
+                const front = list[spread ? i * 2 : i];
+                const back = spread ? list[i * 2 + 1] : undefined;
                 return (
                   <div
                     key={`${per}-${i}`}
@@ -240,8 +296,8 @@ const Read = () => {
                       visibility: !spread && i < turned - 1 ? "hidden" : "visible",
                     }}
                   >
-                    <Face n={front} url={urls[front]} />
-                    <Face n={back} url={urls[back]} back />
+                    <Face n={front} url={urls[front ?? 0]} />
+                    <Face n={back} url={urls[back ?? 0]} back />
                   </div>
                 );
               })}
@@ -258,16 +314,15 @@ const Read = () => {
               className="absolute inset-y-0 right-0 z-[200] w-2/3 cursor-e-resize"
             />
           </div>
-        )}
-        {error === "network" && (
+        {error && (
           <button type="button" onClick={retry} className="btn-primary absolute bottom-3 z-[300]">
             A page did not load. Try again
           </button>
         )}
       </main>
 
-      {!locked && (
-        <footer className="mx-auto flex w-full max-w-2xl items-center gap-3">
+      <footer className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+        <div className="flex items-center gap-3">
           <button type="button" aria-label="Previous page" onClick={() => go(turned - 1)} disabled={turned === 0} className={button}>
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -275,19 +330,51 @@ const Read = () => {
             type="range"
             aria-label="Page"
             min={1}
-            max={TOTAL}
+            max={total}
             value={page}
             onChange={(e) => setPage(Number(e.target.value))}
             className="min-w-0 flex-1 accent-violet-500"
           />
           <p className="w-20 text-center text-sm tabular-nums text-soft" aria-live="polite">
-            {visible.join("–")} / {TOTAL}
+            {key ? `${visible.join("–")} / ${TOTAL}` : visible[0] === 1 && visible.length === 1 ? "Cover" : "Preface"}
           </p>
           <button type="button" aria-label="Next page" onClick={() => go(turned + 1)} disabled={turned === lastTurn} className={button}>
             <ChevronRight className="h-5 w-5" />
           </button>
-        </footer>
-      )}
+        </div>
+        {!key && (
+          <form onSubmit={submit} className="flex flex-col items-center gap-2 text-center">
+            <p className="text-sm text-soft">You are reading the preface. Enter the password for the whole book.</p>
+            <div className="flex w-full max-w-sm gap-2">
+              <input
+                type="password"
+                aria-label="Password"
+                placeholder="Password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setStatus("");
+                }}
+                className="min-w-0 flex-1 rounded-full border border-line bg-neutral-900 px-4 py-2 text-base"
+              />
+              <button type="submit" disabled={status === "busy"} className="btn-primary">
+                {status === "busy" ? "Unlocking…" : "Unlock"}
+              </button>
+            </div>
+            <p className="text-sm" role="status">
+              {status === "wrong" && <span className="text-red-400">That password is not right. </span>}
+              {status === "failed" && <span className="text-red-400">Could not reach the book. Try again. </span>}
+              {book.kindle && (
+                <a href="/buy" className="text-violet-light underline">
+                  Get it on Kindle
+                </a>
+              )}
+            </p>
+          </form>
+        )}
+      </footer>
     </div>
   );
 };
