@@ -4,14 +4,16 @@ import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 import { usePageTitle } from "@/components/studio/parts";
 import { book } from "@/data/book";
 
-/** Flip book of Gentle Architect. Everything up to the end of chapter 1 is free to read; the pages in /public/read are otherwise encrypted with a password. */
+/** Flip book of Gentle Architect. Everything up to halfway through chapter 1 is free to read; the pages in /public/read are otherwise encrypted with a password. */
 
 const TOTAL = 89;
+// The same product page /buy opens. A script redirect stays in the browser, so iPhones can complete the purchase.
+const AMAZON = "https://www.amazon.com/dp/B0HV9P6Z8Y";
 const RATIO = 2 / 3; // 6 x 9 inch print page
 const STORE = "gentle-architect-page";
 const SESSION = "gentle-architect-key";
-// Cover, then preface to the end of chapter 1; keep in step with scripts/book/encrypt-pages.mjs.
-const PREVIEW = [1, ...Array.from({ length: 17 }, (_, i) => i + 7)];
+// Cover, then preface to halfway through chapter 1; keep in step with scripts/book/encrypt-pages.mjs.
+const PREVIEW = [1, ...Array.from({ length: 15 }, (_, i) => i + 7)];
 const ALL = Array.from({ length: TOTAL }, (_, i) => i + 1);
 const PREVIEW_URLS: Record<number, string> = Object.fromEntries(
   PREVIEW.map((n) => [n, `/read/preview-${String(n).padStart(3, "0")}.webp`]),
@@ -153,6 +155,7 @@ const Read = () => {
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [password, setPassword] = useState("");
   const [asking, setAsking] = useState(false);
+  const [count, setCount] = useState<number | null>(null); // 3, 2, 1, then off to Amazon
   const [status, setStatus] = useState<"" | "busy" | "wrong" | "failed">("");
   // "page" counts through the pages on offer: the preview when locked, the whole book when unlocked.
   const [page, setPage] = useState(1);
@@ -180,7 +183,7 @@ const Read = () => {
   // Open where the reader left off, or just after the free sample.
   const enter = useCallback((k: CryptoKey) => {
     const saved = Number(localStorage.getItem(STORE));
-    setPage(saved > PREVIEW[PREVIEW.length - 1] && saved <= TOTAL ? saved : 24);
+    setPage(saved > PREVIEW[PREVIEW.length - 1] && saved <= TOTAL ? saved : 22);
     setKey(k);
     setStatus("");
     setPassword("");
@@ -196,6 +199,16 @@ const Read = () => {
     const saved = sessionStorage.getItem(SESSION);
     if (saved) importKey(fromBase64(saved)).then(enter, lock);
   }, [enter, lock]);
+
+  useEffect(() => {
+    if (count === null) return;
+    const timer = setTimeout(() => {
+      // Cleared before leaving, so coming back does not show the countdown again.
+      setCount(count > 1 ? count - 1 : null);
+      if (count === 1) window.location.assign(AMAZON);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [count]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -254,6 +267,17 @@ const Read = () => {
   return (
     <div ref={shell} className="xmas flex h-[100dvh] flex-col gap-1.5 overflow-hidden px-1 pb-1.5 pt-5 sm:px-2">
       <Decor />
+      {count !== null && (
+        <div role="alertdialog" aria-label="Opening Amazon" className="fixed inset-0 z-[500] flex flex-col items-center justify-center gap-4 bg-black/75 text-center text-white">
+          <p className="text-lg">Opening Amazon in</p>
+          <p key={count} className="xmas-count text-8xl font-bold" aria-live="assertive">
+            {count}
+          </p>
+          <button type="button" autoFocus onClick={() => setCount(null)} className="rounded-full border border-white/70 px-5 py-2">
+            Cancel
+          </button>
+        </div>
+      )}
       <header className="flex items-center justify-between gap-3">
         <Link to="/book" className="xmas-title xmas-rise truncate text-sm sm:text-base">
           🎄 Gentle Architect <span className="xmas-soft hidden text-sm font-normal sm:inline">· Aaron Prince</span>
@@ -355,6 +379,15 @@ const Read = () => {
             A page did not load. Try again
           </button>
         )}
+        {book.kindle && (
+          <button
+            type="button"
+            onClick={() => setCount(3)}
+            className="xmas-btn xmas-buy absolute bottom-2 right-2 z-[250] whitespace-nowrap text-sm"
+          >
+            🛒 Buy on Kindle
+          </button>
+        )}
       </main>
 
       <footer className="xmas-rise xmas-last mx-auto flex w-full max-w-3xl flex-col gap-1.5">
@@ -385,7 +418,7 @@ const Read = () => {
         </div>
         {!key && (asking || page === total) && (
           <form onSubmit={submit} className="xmas-card mx-auto flex w-full max-w-md flex-col items-center gap-2 text-center">
-            <p className="xmas-soft text-sm">Free up to the end of chapter 1. Enter the password to open the rest.</p>
+            <p className="xmas-soft text-sm">Free to halfway through chapter 1. Enter the password to open the rest.</p>
             <div className={`flex w-full max-w-sm gap-2 ${status === "wrong" ? "xmas-shake" : ""}`}>
               <input
                 type="password"

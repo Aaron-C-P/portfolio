@@ -6,8 +6,8 @@ import { pbkdf2Sync, randomBytes, webcrypto } from "node:crypto";
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-// cover, preface and chapters up to the end of chapter 1;
-const PREVIEW = [1, ...Array.from({ length: 17 }, (_, i) => i + 7)]; // keep in step with src/pages/Read.tsx
+// cover, preface and chapters up to halfway through chapter 1;
+const PREVIEW = [1, ...Array.from({ length: 15 }, (_, i) => i + 7)]; // keep in step with src/pages/Read.tsx
 const ITERATIONS = 600_000;
 
 const from = process.argv[2];

@@ -75,6 +75,13 @@
 .xmas-round:disabled { opacity: 0.35; }
 .xmas-link { color: var(--berry); text-decoration: underline; font-weight: 600; }
 
+/* Floating buy button and its 3-2-1 countdown on /read. */
+.xmas-buy { animation: xmas-bob 2.4s ease-in-out infinite; }
+.xmas-count { animation: xmas-pop 1s ease-out; }
+@keyframes xmas-bob { 50% { translate: 0 -8px; } }
+@keyframes xmas-pop { from { scale: 1.8; opacity: 0; } 30% { opacity: 1; } to { scale: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .xmas-buy, .xmas-count { animation: none; }
   .xmas *, .xmas { animation: none !important; transition: none !important; }
 }
