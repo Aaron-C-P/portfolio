@@ -268,7 +268,8 @@ const TitleShot = () => (
   </BookStage>
 );
 
-const EndCard = ({ onReplay, onClose }: { onReplay: () => void; onClose: () => void }) => (
+const EndCard = ({ onReplay, onClose, intro }: { onReplay: () => void; onClose: () => void; intro: boolean }) => (
+
   <BookStage dim>
     <motion.div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.2 }}>
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, duration: 1.2, ease }} className="mb-6 h-[24vh] min-h-32">
@@ -284,6 +285,7 @@ const EndCard = ({ onReplay, onClose }: { onReplay: () => void; onClose: () => v
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 2, duration: 1 }} className="mt-8 flex flex-col items-center gap-4">
         <p className="text-xs uppercase tracking-[0.35em] text-amber-200/90">{bookOnSale() ? `Out now ${bookWhere()}` : "Coming soon to Amazon and Kindle"}</p>
         <div className="flex flex-wrap justify-center gap-3">
+          {intro && <button type="button" onClick={onClose} className="rounded-full bg-amber-200 px-6 py-2.5 text-sm font-bold text-black hover:bg-amber-100">Start reading</button>}
           {book.kindle && <a href={book.kindle} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white px-6 py-2.5 text-sm font-bold text-black hover:bg-amber-100">Buy on Kindle</a>}
           {book.paperback && <a href={book.paperback} target="_blank" rel="noopener noreferrer" className="rounded-full border border-white/40 px-6 py-2.5 text-sm font-bold hover:bg-white/10">Buy the paperback</a>}
           {!bookOnSale() && <Link to="/contact" onClick={onClose} className="rounded-full bg-white px-6 py-2.5 text-sm font-bold text-black hover:bg-amber-100">Tell me when it’s out</Link>}
@@ -296,7 +298,8 @@ const EndCard = ({ onReplay, onClose }: { onReplay: () => void; onClose: () => v
 
 /** Full-screen trailer. Space pauses, Esc closes. With reduced motion it goes straight to the end card. */
 /** ownMusic: stop the score when the trailer closes (false when the home intro owns the music). */
-export const BookTrailer = ({ onClose, zIndex = 100, ownMusic = true }: { onClose: () => void; zIndex?: number; ownMusic?: boolean }) => {
+/** intro: the trailer opens by itself ahead of the reader, so Skip goes straight to the book. */
+export const BookTrailer = ({ onClose, zIndex = 100, ownMusic = true, intro = false }: { onClose: () => void; zIndex?: number; ownMusic?: boolean; intro?: boolean }) => {
   const reduce = useReducedMotion();
   const last = SHOTS.length - 1;
   const [i, setI] = useState(reduce ? last : 0);
@@ -305,11 +308,19 @@ export const BookTrailer = ({ onClose, zIndex = 100, ownMusic = true }: { onClos
   const shot = SHOTS[i];
 
   // The score starts with the trailer (it was opened by a click, so the browser allows sound).
+  // As an intro nobody has clicked yet, so it waits for a tap that is not on a button.
   useEffect(() => {
     const score = getScore();
-    score.start();
-    return () => { if (ownMusic) score.stop(); };
-  }, [ownMusic]);
+    const tap = (e: Event) => {
+      if (!(e.target as Element).closest("button, a") && !score.muted) score.start();
+    };
+    if (intro) window.addEventListener("pointerdown", tap);
+    else score.start();
+    return () => {
+      window.removeEventListener("pointerdown", tap);
+      if (ownMusic) score.stop();
+    };
+  }, [ownMusic, intro]);
 
   // Lights clunk on with each shot, a swell runs up to the title, and the title lands on a hit.
   useEffect(() => {
@@ -357,7 +368,7 @@ export const BookTrailer = ({ onClose, zIndex = 100, ownMusic = true }: { onClos
               <BookOnStage ms={shot.ms} />
             </BookStage>
           )}
-          {shot.kind === "end" && <EndCard onReplay={replay} onClose={onClose} />}
+          {shot.kind === "end" && <EndCard onReplay={replay} onClose={onClose} intro={intro} />}
           <Caption text={shot.caption} />
         </motion.div>
       </AnimatePresence>
@@ -367,6 +378,12 @@ export const BookTrailer = ({ onClose, zIndex = 100, ownMusic = true }: { onClos
         <motion.div key={`${run}-${pos}`} aria-hidden="true" className={`pointer-events-none absolute inset-x-0 ${pos} z-30 bg-black`} initial={{ height: reduce ? "8vh" : "50vh" }} animate={{ height: "8vh" }} transition={{ duration: 1.6, ease }} />
       ))}
 
+      {intro && i !== last && (
+        <button type="button" autoFocus onClick={onClose} className="absolute bottom-[10vh] right-4 z-40 whitespace-nowrap rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black shadow-lg hover:bg-amber-100">
+          Skip intro →
+        </button>
+      )}
+
       <div className="absolute right-3 top-3 z-40 flex gap-2">
         <SoundButton />
         {i !== last && (
@@ -374,7 +391,7 @@ export const BookTrailer = ({ onClose, zIndex = 100, ownMusic = true }: { onClos
             <button type="button" onClick={() => setPaused((p) => !p)} aria-label={paused ? "Play" : "Pause"} className="rounded-full bg-white/10 p-2 text-white hover:bg-white/20">
               {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
             </button>
-            <button type="button" onClick={() => setI(last)} className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-widest text-white hover:bg-white/20">Skip</button>
+            {!intro && <button type="button" onClick={() => setI(last)} className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-widest text-white hover:bg-white/20">Skip</button>}
           </>
         )}
         <button type="button" onClick={onClose} aria-label="Close the trailer" className="rounded-full bg-white/10 p-2 text-white hover:bg-white/20"><X className="h-4 w-4" /></button>

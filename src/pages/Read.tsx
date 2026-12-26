@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 import { usePageTitle } from "@/components/studio/parts";
 import { book } from "@/data/book";
+import { BookTrailer } from "@/components/studio/BookTrailer";
 
 /** Flip book of Gentle Architect. Everything up to halfway through chapter 1 is free to read; the pages in /public/read are otherwise encrypted with a password. */
 
@@ -12,6 +13,7 @@ const AMAZON = "https://www.amazon.com/dp/B0HV9P6Z8Y";
 const RATIO = 2 / 3; // 6 x 9 inch print page
 const STORE = "gentle-architect-page";
 const SESSION = "gentle-architect-key";
+const INTRO = "gentle-architect-intro"; // the trailer plays once per visit
 // Cover, then preface to halfway through chapter 1; keep in step with scripts/book/encrypt-pages.mjs.
 const PREVIEW = [1, ...Array.from({ length: 15 }, (_, i) => i + 7)];
 const ALL = Array.from({ length: TOTAL }, (_, i) => i + 1);
@@ -156,6 +158,11 @@ const Read = () => {
   const [password, setPassword] = useState("");
   const [asking, setAsking] = useState(false);
   const [count, setCount] = useState<number | null>(null); // 3, 2, 1, then off to Amazon
+  const [intro, setIntro] = useState(() => !sessionStorage.getItem(INTRO));
+  const endIntro = useCallback(() => {
+    sessionStorage.setItem(INTRO, "1");
+    setIntro(false);
+  }, []);
   const [status, setStatus] = useState<"" | "busy" | "wrong" | "failed">("");
   // "page" counts through the pages on offer: the preview when locked, the whole book when unlocked.
   const [page, setPage] = useState(1);
@@ -267,6 +274,7 @@ const Read = () => {
   return (
     <div ref={shell} className="xmas flex h-[100dvh] flex-col gap-1.5 overflow-hidden px-1 pb-1.5 pt-5 sm:px-2">
       <Decor />
+      {intro && <BookTrailer intro zIndex={1000} onClose={endIntro} />}
       {count !== null && (
         <div role="alertdialog" aria-label="Opening Amazon" className="fixed inset-0 z-[500] flex flex-col items-center justify-center gap-4 bg-black/75 text-center text-white">
           <p className="text-lg">Opening Amazon in</p>
